@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::sync::mpsc;
 use std::time::Instant;
 
@@ -406,12 +407,10 @@ impl App {
 
         let selected = self.current_selected();
         let current_offset = self.list_state.offset();
-        let new_offset = if selected < current_offset {
-            selected
-        } else if selected >= current_offset + visible_count {
-            selected - visible_count + 1
-        } else {
-            current_offset
+        let new_offset = match selected {
+            s if s < current_offset => s,
+            s if s >= current_offset + visible_count => s - visible_count + 1,
+            _ => current_offset,
         };
 
         *self.list_state.offset_mut() = new_offset;
@@ -432,12 +431,10 @@ impl App {
         let current_offset = self.list_state.offset();
         let max_offset = total_items.saturating_sub(visible_count);
 
-        let new_offset = if direction > 0 {
-            (current_offset + 1).min(max_offset)
-        } else if direction < 0 {
-            current_offset.saturating_sub(1)
-        } else {
-            current_offset
+        let new_offset = match direction.cmp(&0) {
+            Ordering::Greater => (current_offset + 1).min(max_offset),
+            Ordering::Less => current_offset.saturating_sub(1),
+            Ordering::Equal => current_offset,
         };
 
         *self.list_state.offset_mut() = new_offset;
