@@ -88,3 +88,4 @@ Entry point: `main.rs` parses CLI args with clap (`aot mcp` runs only the MCP br
 - Private by default; only expose what external modules actually use
 - Module item order (top to bottom): traits → constants → enums → structs. Within each category: private before public
 - Prefer std over new crates in general: every added crate grows the binary.
+- Use `match` instead of `if`/`else if` chains for conditionals with more than two branches (e.g. `Ordering` arms or match guards).
