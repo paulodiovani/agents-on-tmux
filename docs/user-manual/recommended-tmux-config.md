@@ -68,12 +68,12 @@ Enables mouse interaction with the AOT TUI:
 
 `focus-follows-mouse` is optional; it changes how the mouse and the TUI pane interact:
 
-| | `focus-follows-mouse on` | `focus-follows-mouse off` |
-| --- | --- | --- |
-| Hover over the TUI | Focuses the TUI pane and highlights the row under the pointer | No highlight; the TUI keeps highlighting the focused window |
-| Moving the pointer back to the main pane | Focuses the main pane; the highlight returns to the focused window | Nothing changes |
-| Clicks and scrolling | Work | Work; a click also focuses the pane |
-| Keyboard input | Goes to whichever pane the pointer is over | Stays on the pane you focused, wherever the pointer is |
+|                                          | `focus-follows-mouse on`                                           | `focus-follows-mouse off`                                   |
+| ---------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Hover over the TUI                       | Focuses the TUI pane and highlights the row under the pointer      | No highlight; the TUI keeps highlighting the focused window |
+| Moving the pointer back to the main pane | Focuses the main pane; the highlight returns to the focused window | Nothing changes                                             |
+| Clicks and scrolling                     | Work                                                               | Work; a click also focuses the pane                         |
+| Keyboard input                           | Goes to whichever pane the pointer is over                         | Stays on the pane you focused, wherever the pointer is      |
 
 Turn it on to browse the TUI by hovering. Turn it off if you don't want the focused pane to change whenever the pointer moves.
 
