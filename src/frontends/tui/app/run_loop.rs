@@ -193,6 +193,8 @@ impl App {
                 false
             }
 
+            MouseAction::Hover(..) if !self.pane_active() => false,
+
             MouseAction::Hover(x, y)
                 if let Some(RegionAction::SelectWindow(index)) =
                     find_region_action(&regions, x, y)
@@ -282,6 +284,29 @@ mod tests {
                 .iter()
                 .any(|c| c.starts_with("select_window"))
         );
+    }
+
+    #[test]
+    fn test_hover_while_unfocused_keeps_selection() {
+        let (mut app, _) = test_app();
+        app.set_pane_active(false);
+        let second_row = row_area(&app, 1);
+
+        app.handle_mouse_action(MouseAction::Hover(second_row.x, second_row.y), SIZE);
+
+        assert_eq!(app.current_selected(), 0);
+    }
+
+    #[test]
+    fn test_click_while_unfocused_selects_and_focuses_window() {
+        let (mut app, tmux) = test_app();
+        app.set_pane_active(false);
+        let second_row = row_area(&app, 1);
+
+        app.handle_mouse_action(MouseAction::Click(second_row.x, second_row.y), SIZE);
+
+        assert_eq!(app.current_selected(), 1);
+        assert!(tmux.recorded().contains(&"select_window 4".to_string()));
     }
 
     #[test]

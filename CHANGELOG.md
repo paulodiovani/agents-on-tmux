@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows created from the TUI were named `agent-N`; tmux now names them after the running command
 - Crash when logging a malformed tmux window line containing multibyte characters
 - Tight reconnect loop when the tmux control-mode connection ends without `%exit`
+- Side-panel highlight following the mouse while the panel is unfocused, leaving it on a window other than the focused one; hovering only highlights while the panel is focused, clicks still work
 - TUI side-panel failing to launch when the `aot` path contains spaces, or when `--tui`/`--no-tui` were passed explicitly
 
 ## [1.0.0] - 2026-09-21

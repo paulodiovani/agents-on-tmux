@@ -63,6 +63,18 @@ Enables mouse interaction with the AOT TUI:
 
 - Click on tabs to switch between Agents and Windows
 - Click on window rows to select and focus them
-- `focus-follows-mouse` automatically focuses panes when you move the mouse over them, so clicks work seamlessly without needing to focus the pane first
+- Hover over window rows to highlight them while the TUI pane is focused
+- Scroll long lists
 
-**Requirements:** `focus-follows-mouse` requires tmux 3.7 or later (released 2024). Check your version with `tmux -V`. If you have an older version, you can still use `set -g mouse on` alone, but you'll need to click once to focus the TUI pane before interacting with it.
+`focus-follows-mouse` is optional; it changes how the mouse and the TUI pane interact:
+
+| | `focus-follows-mouse on` | `focus-follows-mouse off` |
+| --- | --- | --- |
+| Hover over the TUI | Focuses the TUI pane and highlights the row under the pointer | No highlight; the TUI keeps highlighting the focused window |
+| Moving the pointer back to the main pane | Focuses the main pane; the highlight returns to the focused window | Nothing changes |
+| Clicks and scrolling | Work | Work; a click also focuses the pane |
+| Keyboard input | Goes to whichever pane the pointer is over | Stays on the pane you focused, wherever the pointer is |
+
+Turn it on to browse the TUI by hovering. Turn it off if you don't want the focused pane to change whenever the pointer moves.
+
+**Requirements:** `focus-follows-mouse` requires tmux 3.7 or later. Check your version with `tmux -V`. Older versions can still use `set -g mouse on` alone, which behaves like `focus-follows-mouse off`.
