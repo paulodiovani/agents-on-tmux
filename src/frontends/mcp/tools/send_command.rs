@@ -128,6 +128,20 @@ mod tests {
     }
 
     #[test]
+    fn test_refuses_windows_not_running_a_shell() {
+        let tmux = tmux_with(vec![window(3, "editor", "vim", "/")]);
+
+        let output = SendCommand::new(Arc::new(tmux))
+            .call(&json!({ "index": 3, "command": ["ls"] }), &caller());
+
+        assert!(output.is_error);
+        assert_eq!(
+            output.text,
+            "Index 3 runs vim; commands only run in windows running a shell"
+        );
+    }
+
+    #[test]
     fn test_missing_command_is_tool_error() {
         let output =
             SendCommand::new(Arc::new(MockTmux::new())).call(&json!({ "index": 3 }), &caller());

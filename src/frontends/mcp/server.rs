@@ -26,7 +26,7 @@ pub enum ServerError {
     #[error("failed to set up MCP socket {path}: {source}")]
     Socket { path: PathBuf, source: io::Error },
     #[error(
-        "refusing MCP socket directory {0}: it must be a directory owned by this user with mode 700"
+        "refusing MCP socket directory {0}: it must be a directory owned by this user with mode 0700"
     )]
     UnsafeDir(PathBuf),
 }
