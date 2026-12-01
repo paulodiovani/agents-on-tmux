@@ -115,9 +115,9 @@ Windows and agents are addressed by their **index**, the number shown in the TUI
 | `new_agent`      | Start a new agent (defaults to the caller's agent), with optional arguments, name, and directory |
 | `rename_window`  | Rename a window                                                                          |
 | `rename_agent`   | Rename an agent, including the caller itself                                             |
-| `send_command`   | Run a command (program and arguments) in a non-agent window                              |
+| `send_command`   | Run a command (program and arguments) in a window running a shell                        |
 | `send_prompt`    | Give a prompt to another agent                                                           |
-| `respond_prompt` | Respond to a prompt received from another agent                                          |
+| `reply_prompt`   | Reply to a prompt received from another agent                                            |
 
 Notes:
 
@@ -129,15 +129,15 @@ Notes:
 
 ### Prompts between agents
 
-Prompts sent with `send_prompt` and `respond_prompt` are signed with the sender's index:
+Prompts sent with `send_prompt` and `reply_prompt` are signed with the sender's index:
 
 ```
 [from agent 2] Please review the changes in src/main.rs
 ```
 
-The receiving agent knows who sent the prompt and, when a response is needed, answers with `respond_prompt` using that index. Not every prompt needs a response.
+The receiving agent knows who sent the prompt and, when a reply is needed, answers with `reply_prompt` using that index. Not every prompt needs a reply.
 
-Sending and responding to prompts requires AOT to identify the sending agent, which works when the agent starts `aot mcp` itself, from its own window. For OpenCode, see its configuration above.
+Sending and replying to prompts requires AOT to identify the sending agent, which works when the agent starts `aot mcp` itself, from its own window. For OpenCode, see its configuration above.
 
 ### Multiple AOT instances
 

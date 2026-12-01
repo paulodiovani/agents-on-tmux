@@ -9,7 +9,7 @@ use super::read_agent::ReadAgent;
 use super::read_window::ReadWindow;
 use super::rename_agent::RenameAgent;
 use super::rename_window::RenameWindow;
-use super::respond_prompt::RespondPrompt;
+use super::reply_prompt::ReplyPrompt;
 use super::send_command::SendCommand;
 use super::send_prompt::SendPrompt;
 use super::tool::Tool;
@@ -29,7 +29,7 @@ pub fn all_tools(tmux: Arc<dyn Tmux + Send + Sync>, default_dir: PathBuf) -> Vec
         Box::new(RenameAgent::new(Arc::clone(&tmux))),
         Box::new(SendCommand::new(Arc::clone(&tmux))),
         Box::new(SendPrompt::new(Arc::clone(&tmux))),
-        Box::new(RespondPrompt::new(tmux)),
+        Box::new(ReplyPrompt::new(tmux)),
     ]
 }
 
@@ -55,7 +55,7 @@ mod tests {
                 "rename_agent",
                 "send_command",
                 "send_prompt",
-                "respond_prompt",
+                "reply_prompt",
             ]
         );
     }
