@@ -69,12 +69,8 @@ impl<R: BufRead> Iterator for CappedLines<R> {
 impl ConnectionSlot {
     /// Takes a slot unless `max` connections are already open.
     fn acquire(active: &Arc<AtomicUsize>, max: usize) -> Option<Self> {
-        active
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |open| {
-                (open < max).then_some(open + 1)
-            })
-            .ok()
-            .map(|_| Self(Arc::clone(active)))
+        let slot = Self(Arc::clone(active));
+        (active.fetch_add(1, Ordering::SeqCst) < max).then_some(slot)
     }
 }
 
