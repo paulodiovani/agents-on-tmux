@@ -127,7 +127,7 @@ Logs are written to `<cache_dir>/aot/aot.log`:
 | Linux   | `~/.cache/aot/aot.log`         |
 | Windows | `%LOCALAPPDATA%\aot\aot.log`   |
 
-Falls back to `/tmp/aot/aot.log` if the cache directory cannot be determined.
+Nothing is logged if the cache directory cannot be determined.
 
 ## How does it work
 

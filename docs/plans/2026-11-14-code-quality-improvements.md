@@ -133,7 +133,7 @@ checks, but only by convention.
 |---|---|
 | 1. Panic gate | ✅ Done (2026-11-14, PR #72) |
 | 2. Robustness fixes | ✅ Done (2026-11-14, PR #73) |
-| 3. MCP hardening | ⛔ Blocked (needs confirmation) |
+| 3. MCP hardening | ✅ Done (2026-12-01, PR #91) |
 | 4. Architecture | ✅ Done (2026-11-29, PR #81) |
 | 5. Tests and CI | ✅ Done (2026-11-16, PR #79) |
 | 6. Logging | ✅ Done (2026-11-14, PR #74) |
@@ -190,7 +190,7 @@ reconnect waits at least the first backoff step. `shell_quote` moved to
 
 ### 3. MCP hardening (medium, needs confirmation)
 
-Status: ⛔ Blocked (needs confirmation)
+Status: ✅ Done (2026-12-01, PR #91)
 
 This step changes agent-visible behaviour and must be confirmed before work
 starts.
@@ -200,7 +200,19 @@ starts.
 - Cap line length and concurrent connections.
 - Strip control characters other than `\n` and `\t` from prompts.
 - Make `send_command` require a known shell in `running_command`.
-- Add a config switch to disable mutating tools or allowlist `new_agent` args.
+- ~~Add a config switch to disable mutating tools or allowlist `new_agent` args.~~
+  Deferred: agents keep full access to the tools for now.
+
+Outcome: the socket lives in the runtime dir, else the cache dir, and MCP is
+off without either. The server refuses a socket dir that is not a directory
+owned by the effective user with mode 0700 (checked before probing for a live
+server); the uid comes from a `safe fn geteuid` declaration, with no new crate.
+The debug log is off without a cache dir. Lines over 4 MiB close the
+connection, and connections beyond 64 are closed on accept. Prompts lose
+control characters other than `\n` and `\t`. `send_command` accepts only
+windows running a known shell (`backends::shell::is_shell`). The peer uid check
+and the startup bind race were left out: a 0600 socket in a verified 0700 dir
+already keeps other users out.
 
 ### 4. Architecture (medium)
 
@@ -277,8 +289,9 @@ under step 4.
 
 ## Open decisions
 
-- **Step 3 scope.** Shell-only `send_command` and a tool or args allowlist
-  change what agents can do.
+- ~~**Step 3 scope.** Shell-only `send_command` and a tool or args allowlist
+  change what agents can do.~~ Decided: shell-only `send_command` landed, the
+  allowlist is deferred.
 - **Errors without `--debug`.** Writing errors by default would make crashes
   diagnosable, but aot would always create a file in the cache dir. The
   default proposal is to keep logging opt-in.

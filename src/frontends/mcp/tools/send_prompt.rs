@@ -107,7 +107,11 @@ pub fn send_signed_prompt(
 }
 
 fn sign(sender: u32, prompt: &str) -> String {
-    format!("[from agent {sender}] {prompt}")
+    let text: String = prompt
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect();
+    format!("[from agent {sender}] {text}")
 }
 
 #[cfg(test)]
@@ -283,6 +287,14 @@ mod tests {
     fn test_new_uses_default_submit_delay() {
         let tool = SendPrompt::new(Arc::new(MockTmux::new()));
         assert_eq!(tool.submit_delay, SUBMIT_DELAY);
+    }
+
+    #[test]
+    fn test_sign_strips_control_characters() {
+        assert_eq!(
+            sign(2, "fix\x1b[201~ it\r\n\tnow\x7f\u{9b}"),
+            "[from agent 2] fix[201~ it\n\tnow"
+        );
     }
 
     #[test]
