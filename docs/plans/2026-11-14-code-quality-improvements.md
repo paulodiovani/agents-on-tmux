@@ -133,7 +133,7 @@ checks, but only by convention.
 |---|---|
 | 1. Panic gate | ✅ Done (2026-11-14, PR #72) |
 | 2. Robustness fixes | ✅ Done (2026-11-14, PR #73) |
-| 3. MCP hardening | 🔄 In progress |
+| 3. MCP hardening | ✅ Done (2026-12-01, PR #91) |
 | 4. Architecture | ✅ Done (2026-11-29, PR #81) |
 | 5. Tests and CI | ✅ Done (2026-11-16, PR #79) |
 | 6. Logging | ✅ Done (2026-11-14, PR #74) |
@@ -190,7 +190,7 @@ reconnect waits at least the first backoff step. `shell_quote` moved to
 
 ### 3. MCP hardening (medium, needs confirmation)
 
-Status: 🔄 In progress
+Status: ✅ Done (2026-12-01, PR #91)
 
 This step changes agent-visible behaviour and must be confirmed before work
 starts.
