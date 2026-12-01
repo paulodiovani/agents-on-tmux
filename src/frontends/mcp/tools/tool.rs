@@ -2,8 +2,8 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::backends::agents;
 use crate::backends::tmux::{Tmux, Window};
+use crate::backends::{agents, shell};
 
 /// An MCP tool exposed to agents through the AOT MCP server.
 pub trait Tool: Send + Sync {
@@ -205,6 +205,12 @@ pub fn send_target(
             return Err(ToolOutput::error(format!(
                 "Index {index} is an agent ({}); commands only run in non-agent windows",
                 found.name()
+            )));
+        }
+        (false, None) if !shell::is_shell(&window.running_command) => {
+            return Err(ToolOutput::error(format!(
+                "Index {index} runs {}; commands only run in windows running a shell",
+                window.running_command
             )));
         }
 
@@ -413,6 +419,7 @@ pub(super) mod tests {
         vec![
             window(1, "shell", "zsh", "/"),
             window(2, "claude", "claude", "/"),
+            window(3, "editor", "vim", "/"),
         ]
     }
 
@@ -451,6 +458,12 @@ pub(super) mod tests {
             error.text.starts_with(
                 "Index 2 is an agent (Claude); commands only run in non-agent windows"
             )
+        );
+
+        let error = send_target(&tmux, &json!({ "index": 3 }), &context, false).unwrap_err();
+        assert_eq!(
+            error.text,
+            "Index 3 runs vim; commands only run in windows running a shell"
         );
     }
 

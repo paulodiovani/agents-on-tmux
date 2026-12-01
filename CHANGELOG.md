@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Smaller release binary: release builds use link-time optimization, a single codegen unit and stripped symbols
 - Rust 1.95 is the minimum supported version
 - CI lints tests too, checks the minimum Rust version, audits dependencies, fails below 93% line coverage, and pins actions to commit SHAs
+- MCP hardening: private socket dir, no `/tmp` fallback, line and connection limits, sanitized prompts, shell-only `send_command`
 
 ### Fixed
 - Windows created from the TUI were named `agent-N`; tmux now names them after the running command

@@ -128,7 +128,10 @@ impl Launcher for SystemLauncher {
     }
 
     fn start_mcp_server(&self) -> Option<McpServer> {
-        let path = frontends::mcp::socket_path();
+        let Some(path) = frontends::mcp::socket_path() else {
+            logger::error!("main: no runtime or cache dir for the MCP socket; not starting");
+            return None;
+        };
         let tmux = Arc::new(TmuxDriver::new_with_socket(SESSION_NAME, SOCKET_NAME));
         let default_dir = std::env::current_dir().unwrap_or_else(|_| std::env::temp_dir());
         let handler = McpHandler::new(frontends::mcp::all_tools(tmux, default_dir));
@@ -190,7 +193,10 @@ fn main() -> anyhow::Result<()> {
         if cli.debug.unwrap_or(false) {
             let _ = init_logging("shim");
         }
-        let path = frontends::mcp::socket_path();
+        let Some(path) = frontends::mcp::socket_path() else {
+            logger::error!("shim: no runtime or cache dir for the MCP socket");
+            anyhow::bail!("AOT MCP unavailable: no runtime or cache directory");
+        };
         let mut stdout = std::io::stdout();
         let result = frontends::mcp::run_shim(
             &path,
@@ -300,11 +306,12 @@ fn log_role(mode: LaunchMode) -> &'static str {
     }
 }
 
-/// Starts file logging under the user cache dir.
+/// Starts file logging under the user cache dir; logging stays off without one.
 fn init_logging(role: &'static str) -> std::io::Result<()> {
-    let path = dirs::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("aot");
+    let Some(cache_dir) = dirs::cache_dir() else {
+        return Ok(());
+    };
+    let path = cache_dir.join("aot");
     std::fs::create_dir_all(&path)?;
     logger::init(&path.join("aot.log"), role)
 }
