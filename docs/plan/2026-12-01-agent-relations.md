@@ -12,6 +12,18 @@ state lets AOT:
 #68 and #92 are related: relations and ownership must be keyed by something
 that does not change when windows move, and the window index does.
 
+## Tracker
+
+| Step | Issue | Status | PR |
+|---|---|---|---|
+| 1. Stable window ids | #68 | ⬜ To do | |
+| 2. Relations state and target-free `reply_prompt` | | ⬜ To do | |
+| 3. Kill tools | #92 | ⬜ To do | |
+| 4. Tool access list | #93 | ⬜ To do | |
+
+Status: ⬜ To do, 🚧 In progress, ✅ Done (date). Each step's PR updates its
+row.
+
 ## Decisions
 
 - **Relations live in AOT, not in tmux.** #92 proposed tagging windows with a
