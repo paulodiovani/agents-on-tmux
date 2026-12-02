@@ -1,7 +1,9 @@
 mod backends;
 mod frontends;
 
-use std::path::PathBuf;
+use std::fs::DirBuilder;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use backends::config::{Config, LaunchMode};
@@ -311,9 +313,18 @@ fn init_logging(role: &'static str) -> std::io::Result<()> {
     let Some(cache_dir) = dirs::cache_dir() else {
         return Ok(());
     };
+    logger::init(&log_dir_in(&cache_dir)?.join("aot.log"), role)
+}
+
+/// The aot log directory inside `cache_dir`; created private (0700) when missing,
+/// an existing one keeps its mode.
+fn log_dir_in(cache_dir: &Path) -> std::io::Result<PathBuf> {
     let path = cache_dir.join("aot");
-    std::fs::create_dir_all(&path)?;
-    logger::init(&path.join("aot.log"), role)
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&path)?;
+    Ok(path)
 }
 
 #[cfg(test)]
@@ -617,5 +628,48 @@ mod tests {
     fn test_cli_display_with_debug_flag() {
         let cli = Cli::parse_from(["aot", "--debug"]);
         assert_eq!(cli.forwarded_args(), ["--debug=true"]);
+    }
+
+    fn temp_cache_dir(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("aot-log-dir-test-{}-{name}", std::process::id()))
+    }
+
+    fn mode(path: &Path) -> u32 {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).unwrap().mode() & 0o777
+    }
+
+    #[test]
+    fn test_log_dir_in_creates_private_dir() {
+        let cache_dir = temp_cache_dir("new");
+
+        let path = log_dir_in(&cache_dir).unwrap();
+
+        assert_eq!(path, cache_dir.join("aot"));
+        assert_eq!(mode(&path), 0o700);
+        std::fs::remove_dir_all(&cache_dir).unwrap();
+    }
+
+    #[test]
+    fn test_log_dir_in_keeps_mode_of_existing_dir() {
+        use std::os::unix::fs::PermissionsExt;
+        let cache_dir = temp_cache_dir("existing");
+        let existing = cache_dir.join("aot");
+        std::fs::create_dir_all(&existing).unwrap();
+        std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let path = log_dir_in(&cache_dir).unwrap();
+
+        assert_eq!(mode(&path), 0o755);
+        std::fs::remove_dir_all(&cache_dir).unwrap();
+    }
+
+    #[test]
+    fn test_log_dir_in_fails_when_cache_dir_is_a_file() {
+        let cache_dir = temp_cache_dir("file");
+        std::fs::write(&cache_dir, "").unwrap();
+
+        assert!(log_dir_in(&cache_dir).is_err());
+        std::fs::remove_file(&cache_dir).unwrap();
     }
 }

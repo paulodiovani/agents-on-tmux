@@ -17,7 +17,7 @@ use crate::backends::logger;
 const DIR_MODE: u32 = 0o700;
 const MAX_CONNECTIONS: usize = 64;
 const MAX_LINE_BYTES: u64 = 4 * 1024 * 1024;
-const SOCKET_DIR: &str = "aot";
+const SOCKET_DIR: &str = "aot/mcp";
 const SOCKET_FILE: &str = "mcp.sock";
 const SOCKET_MODE: u32 = 0o600;
 
@@ -140,14 +140,14 @@ unsafe extern "C" {
 }
 
 /// Location of the AOT MCP socket, shared by the server and the `aot mcp` shim;
-/// `None` when the user has neither a runtime nor a cache directory.
+/// `None` when the user has neither a runtime nor a data directory.
 pub fn socket_path() -> Option<PathBuf> {
-    socket_path_in(dirs::runtime_dir(), dirs::cache_dir())
+    socket_path_in(dirs::runtime_dir(), dirs::data_dir())
 }
 
-fn socket_path_in(runtime_dir: Option<PathBuf>, cache_dir: Option<PathBuf>) -> Option<PathBuf> {
+fn socket_path_in(runtime_dir: Option<PathBuf>, data_dir: Option<PathBuf>) -> Option<PathBuf> {
     runtime_dir
-        .or(cache_dir)
+        .or(data_dir)
         .map(|dir| dir.join(SOCKET_DIR).join(SOCKET_FILE))
 }
 
@@ -300,14 +300,22 @@ mod tests {
 
     #[test]
     fn test_socket_path_prefers_runtime_dir() {
-        let path = socket_path_in(Some("/run/user/1".into()), Some("/home/u/.cache".into()));
-        assert_eq!(path, Some(PathBuf::from("/run/user/1/aot/mcp.sock")));
+        let path = socket_path_in(
+            Some("/run/user/1".into()),
+            Some("/home/u/.local/share".into()),
+        );
+        assert_eq!(path, Some(PathBuf::from("/run/user/1/aot/mcp/mcp.sock")));
     }
 
     #[test]
-    fn test_socket_path_falls_back_to_cache_dir() {
-        let path = socket_path_in(None, Some("/home/u/.cache".into()));
-        assert_eq!(path, Some(PathBuf::from("/home/u/.cache/aot/mcp.sock")));
+    fn test_socket_path_falls_back_to_data_dir() {
+        let path = socket_path_in(None, Some("/Users/u/Library/Application Support".into()));
+        assert_eq!(
+            path,
+            Some(PathBuf::from(
+                "/Users/u/Library/Application Support/aot/mcp/mcp.sock"
+            ))
+        );
     }
 
     #[test]
@@ -317,7 +325,7 @@ mod tests {
 
     #[test]
     fn test_socket_path_uses_environment_dirs() {
-        assert!(socket_path().unwrap().ends_with("aot/mcp.sock"));
+        assert!(socket_path().unwrap().ends_with("aot/mcp/mcp.sock"));
     }
 
     #[test]
@@ -520,6 +528,24 @@ mod tests {
 
         assert!(matches!(error, Some(ServerError::UnsafeDir(_))));
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn test_start_creates_private_socket_dir_inside_open_parent() {
+        let parent = temp_socket("open-parent");
+        private_dir(&parent);
+        std::fs::set_permissions(&parent, Permissions::from_mode(0o755)).unwrap();
+        let path = parent.join("mcp").join(SOCKET_FILE);
+
+        let server = McpServer::start(&path, Arc::new(EchoProtocol))
+            .unwrap()
+            .unwrap();
+
+        let socket_dir = path.parent().unwrap();
+        let mode = std::fs::metadata(socket_dir).unwrap().mode() & 0o777;
+        assert_eq!(mode, DIR_MODE);
+        assert!(UnixStream::connect(&path).is_ok());
+        drop(server);
     }
 
     #[test]
