@@ -52,26 +52,10 @@ row.
 
 ## Target arguments
 
-Every tool that targets a window or agent gets the same two arguments, with
-`anyOf` requiring at least one (`oneOf` would forbid giving both):
-
-```json
-"properties": {
-  "id": {
-    "type": "string",
-    "pattern": "^@[0-9]+$",
-    "description": "Agent id, e.g. @9; give id, index or both"
-  },
-  "index": {
-    "type": "integer",
-    "minimum": 0,
-    "description": "Agent index; give id, index or both"
-  }
-},
-"anyOf": [{ "required": ["id"] }, { "required": ["index"] }]
-```
-
-Window tools say "Window id"/"Window index". Shown below as `<target>`.
+Every tool that targets a window or agent gets the same two arguments, `id`
+and `index`, with `anyOf` requiring at least one (`oneOf` would forbid giving
+both). Agent tools describe them as "Agent id"/"Agent index", window tools as
+"Window id"/"Window index". The full schema of each tool is in its step.
 
 Resolution (shared helper in `tool.rs`, replacing `index_argument` and
 `find_window`):
@@ -109,30 +93,115 @@ TUI:
 MCP: `send_target`'s self check compares stable ids. The prompt signature
 stays `[from agent N]` until step 2 replaces it. Tool changes:
 
-`list_windows` / `list_agents` (no arguments; results gain `id`):
-
-```
-List windows running a shell or a command. Returns {"windows": [{"id", "index", "name", "command", "current_dir", "active"}]}.
-List agents: windows running an AI coding agent. Returns {"agents": [{"id", "index", "name", "agent", "command", "current_dir", "active"}]}.
-```
-
-`new_window` / `new_agent` (arguments unchanged; results gain `id`):
-
-```
-... Returns {"id", "index", "name", "current_dir"}.
-... Returns {"id", "index", "name", "agent", "current_dir"}.
-```
-
-`read_window` / `read_agent`:
+`list_windows` (arguments unchanged; results gain `id`):
 
 ```json
 {
+  "name": "list_windows",
+  "description": "List windows running a shell or a command. Returns {\"windows\": [{\"id\", \"index\", \"name\", \"command\", \"current_dir\", \"active\"}]}.",
+  "inputSchema": { "type": "object", "additionalProperties": false }
+}
+```
+
+`list_agents` (arguments unchanged; results gain `id`):
+
+```json
+{
+  "name": "list_agents",
+  "description": "List agents: windows running an AI coding agent. Returns {\"agents\": [{\"id\", \"index\", \"name\", \"agent\", \"command\", \"current_dir\", \"active\"}]}.",
+  "inputSchema": { "type": "object", "additionalProperties": false }
+}
+```
+
+`new_window` (arguments unchanged; result gains `id`):
+
+```json
+{
+  "name": "new_window",
+  "description": "Open a window in the background running a shell, or the given command until it exits. Optional: command (program and arguments), name, and dir (absolute or relative to AOT's working directory). Returns {\"id\", \"index\", \"name\", \"current_dir\"}.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "command": {
+        "type": "array",
+        "items": { "type": "string" },
+        "minItems": 1,
+        "description": "Program followed by its arguments"
+      },
+      "name": {
+        "type": "string",
+        "description": "Window name, a single line"
+      },
+      "dir": {
+        "type": "string",
+        "description": "Working directory, absolute or relative to AOT's working directory"
+      }
+    },
+    "additionalProperties": false
+  }
+}
+```
+
+`new_agent` (arguments unchanged; result gains `id`; the `command` enum is
+built from the known agents at runtime):
+
+```json
+{
+  "name": "new_agent",
+  "description": "Start an AI coding agent in a new background window. Optional: command (the agent, defaults to your own), args (passed to the agent as-is), name, and dir (absolute or relative to AOT's working directory). Returns {\"id\", \"index\", \"name\", \"agent\", \"current_dir\"}.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "command": {
+        "type": "string",
+        "enum": ["claude", "codex", "..."],
+        "description": "Agent to start; defaults to your own agent"
+      },
+      "args": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Arguments passed to the agent as-is, e.g. [\"--model\", \"o3\"]"
+      },
+      "name": {
+        "type": "string",
+        "description": "Agent name, a single line"
+      },
+      "dir": {
+        "type": "string",
+        "description": "Working directory, absolute or relative to AOT's working directory"
+      }
+    },
+    "additionalProperties": false
+  }
+}
+```
+
+`read_window`:
+
+```json
+{
+  "name": "read_window",
   "description": "Read the latest output of a window as plain text. Takes the window id or index and an optional number of lines (default 50, max 2000).",
   "inputSchema": {
     "type": "object",
     "properties": {
-      <target>,
-      "lines": { "type": "integer", "minimum": 1, "maximum": 2000, "default": 50, "description": "How many of the latest lines to return" }
+      "id": {
+        "type": "string",
+        "pattern": "^@[0-9]+$",
+        "description": "Window id, e.g. @9; give id, index or both"
+      },
+      "index": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Window index; give id, index or both"
+      },
+      "lines": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000,
+        "default": 50,
+        "description": "How many of the latest lines to return"
+      }
     },
     "anyOf": [{ "required": ["id"] }, { "required": ["index"] }],
     "additionalProperties": false
@@ -140,19 +209,62 @@ List agents: windows running an AI coding agent. Returns {"agents": [{"id", "ind
 }
 ```
 
-`read_agent`: same schema with agent wording, "Read the latest output of an
-agent as plain text. Takes the agent id or index and ...".
-
-`rename_window` / `rename_agent`:
+`read_agent`:
 
 ```json
 {
+  "name": "read_agent",
+  "description": "Read the latest output of an agent as plain text. Takes the agent id or index and an optional number of lines (default 50, max 2000).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^@[0-9]+$",
+        "description": "Agent id, e.g. @9; give id, index or both"
+      },
+      "index": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Agent index; give id, index or both"
+      },
+      "lines": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000,
+        "default": 50,
+        "description": "How many of the latest lines to return"
+      }
+    },
+    "anyOf": [{ "required": ["id"] }, { "required": ["index"] }],
+    "additionalProperties": false
+  }
+}
+```
+
+`rename_window`:
+
+```json
+{
+  "name": "rename_window",
   "description": "Rename a window. Takes the window id or index and the new name, a single line. Returns {\"id\", \"index\", \"name\"}.",
   "inputSchema": {
     "type": "object",
     "properties": {
-      <target>,
-      "name": { "type": "string", "description": "New name, a single line" }
+      "id": {
+        "type": "string",
+        "pattern": "^@[0-9]+$",
+        "description": "Window id, e.g. @9; give id, index or both"
+      },
+      "index": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Window index; give id, index or both"
+      },
+      "name": {
+        "type": "string",
+        "description": "New name, a single line"
+      }
     },
     "required": ["name"],
     "anyOf": [{ "required": ["id"] }, { "required": ["index"] }],
@@ -161,19 +273,62 @@ agent as plain text. Takes the agent id or index and ...".
 }
 ```
 
-`rename_agent`: "Rename an agent, including yourself. Takes the agent id or
-index and ...".
+`rename_agent`:
+
+```json
+{
+  "name": "rename_agent",
+  "description": "Rename an agent, including yourself. Takes the agent id or index and the new name, a single line. Returns {\"id\", \"index\", \"name\"}.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^@[0-9]+$",
+        "description": "Agent id, e.g. @9; give id, index or both"
+      },
+      "index": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Agent index; give id, index or both"
+      },
+      "name": {
+        "type": "string",
+        "description": "New name, a single line"
+      }
+    },
+    "required": ["name"],
+    "anyOf": [{ "required": ["id"] }, { "required": ["index"] }],
+    "additionalProperties": false
+  }
+}
+```
 
 `send_command`:
 
 ```json
 {
+  "name": "send_command",
   "description": "Run a command in a window running a shell. Takes the window id or index and the command as an array: the program followed by its arguments, e.g. [\"cargo\", \"test\"]; each element is passed as one argument. Returns once the command is sent.",
   "inputSchema": {
     "type": "object",
     "properties": {
-      <target>,
-      "command": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Program followed by its arguments, e.g. [\"ls\", \"-la\"]" }
+      "id": {
+        "type": "string",
+        "pattern": "^@[0-9]+$",
+        "description": "Window id, e.g. @9; give id, index or both"
+      },
+      "index": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Window index; give id, index or both"
+      },
+      "command": {
+        "type": "array",
+        "items": { "type": "string" },
+        "minItems": 1,
+        "description": "Program followed by its arguments, e.g. [\"ls\", \"-la\"]"
+      }
     },
     "required": ["command"],
     "anyOf": [{ "required": ["id"] }, { "required": ["index"] }],
@@ -186,12 +341,25 @@ index and ...".
 
 ```json
 {
+  "name": "send_prompt",
   "description": "Give another agent a prompt, signed with your id. Takes the agent id or index and the prompt; multi-line prompts are fine.",
   "inputSchema": {
     "type": "object",
     "properties": {
-      <target>,
-      "prompt": { "type": "string", "description": "Prompt to submit to the agent" }
+      "id": {
+        "type": "string",
+        "pattern": "^@[0-9]+$",
+        "description": "Agent id, e.g. @9; give id, index or both"
+      },
+      "index": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Agent index; give id, index or both"
+      },
+      "prompt": {
+        "type": "string",
+        "description": "Prompt to submit to the agent"
+      }
     },
     "required": ["prompt"],
     "anyOf": [{ "required": ["id"] }, { "required": ["index"] }],
@@ -257,11 +425,15 @@ Review the changes in src/main.rs and tell me what breaks.
 
 ```json
 {
+  "name": "reply_prompt",
   "description": "Reply to the last agent that gave you a prompt, signed with your id.",
   "inputSchema": {
     "type": "object",
     "properties": {
-      "prompt": { "type": "string", "description": "Reply to send" }
+      "prompt": {
+        "type": "string",
+        "description": "Reply to send"
+      }
     },
     "required": ["prompt"],
     "additionalProperties": false
@@ -291,21 +463,57 @@ New tools `kill_window` and `kill_agent` (`tools/kill_window.rs`,
 `tools/kill_agent.rs`), mirroring `read_window`/`read_agent`, with a shared
 helper in `tool.rs`:
 
+`kill_agent`:
+
 ```json
 {
   "name": "kill_agent",
   "description": "End an agent you started, or yourself. Takes the agent id or index.",
   "inputSchema": {
     "type": "object",
-    "properties": { <target> },
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^@[0-9]+$",
+        "description": "Agent id, e.g. @9; give id, index or both"
+      },
+      "index": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Agent index; give id, index or both"
+      }
+    },
     "anyOf": [{ "required": ["id"] }, { "required": ["index"] }],
     "additionalProperties": false
   }
 }
 ```
 
-`kill_window`: "End a window you opened. Takes the window id or index.", same
-schema with window wording.
+`kill_window`:
+
+```json
+{
+  "name": "kill_window",
+  "description": "End a window you opened. Takes the window id or index.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^@[0-9]+$",
+        "description": "Window id, e.g. @9; give id, index or both"
+      },
+      "index": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Window index; give id, index or both"
+      }
+    },
+    "anyOf": [{ "required": ["id"] }, { "required": ["index"] }],
+    "additionalProperties": false
+  }
+}
+```
 
 - `kill_agent` only targets agents; `kill_window` only targets non-agent
   windows.
