@@ -7,17 +7,18 @@ plus a new piece: AOT keeps track of how agents relate to each other. That
 state lets AOT:
 
 - limit `kill_agent`/`kill_window` to windows the caller created;
-- let `reply_prompt` find its target without an index.
+- let `reply_prompt` find its target on its own.
 
 #68 and #92 are related: relations and ownership must be keyed by something
-that does not change when windows move, and the window index does.
+that does not change when windows move, and the window index does (e.g. with
+tmux `renumber-windows on`, closing a window shifts every index after it).
 
 ## Tracker
 
 | Step | Issue | Status | PR |
 |---|---|---|---|
 | 1. Stable window ids | #68 | ⬜ To do | |
-| 2. Relations state and target-free `reply_prompt` | | ⬜ To do | |
+| 2. Relations and target-free `reply_prompt` | | ⬜ To do | |
 | 3. Kill tools | #92 | ⬜ To do | |
 | 4. Tool access list | #93 | ⬜ To do | |
 
@@ -26,20 +27,20 @@ row.
 
 ## Decisions
 
-- **Relations live in AOT, not in tmux.** #92 proposed tagging windows with a
-  tmux window option (`@aot_owner`) so AOT keeps no state. Relations are kept in
-  the MCP server's memory instead, as requested, keyed by the stable tmux window
-  id (`@N`). Window ids are never reused while the tmux server runs, which also
-  removes #92's pane-id reuse limitation.
-- **Relations are lost when AOT restarts** (the nested tmux server and its
-  windows keep running). Afterwards, kills of earlier windows are refused and
-  `reply_prompt` needs an explicit index. This is the safe failure; persisting
-  relations (e.g. in tmux window options) is left for later.
-- **Agents keep addressing windows by index.** Indexes are what the TUI and
-  the tmux status bar show. Tools resolve an index to a window once, then act
-  on its stable id. Prompt signatures stay `[from agent N]` with the index.
-- **Only direct children can be killed.** When a window closes, the windows it
-  created become unowned: no agent can kill them.
+- **Relations are stored in tmux user options on each window**, so they
+  survive AOT restarts (the nested tmux server keeps running) and disappear
+  with their window. AOT keeps no relation state of its own and needs no
+  pruning.
+  - `@aot_parent`: stable id of the window whose agent created this one.
+  - `@aot_prompted_by`: stable id of the last agent that prompted this one.
+    Only the last sender is kept: an agent answers one prompt at a time.
+- **Windows have two references.** The index is what the user sees and types
+  ("send hello to agent 4"); it is resolved once, at call time. The stable id
+  (`@N`) is what agents keep to refer to a window later. Tools accept either,
+  results and message headers carry both.
+- **Only direct children can be killed.** When a window closes, its children
+  keep a dangling `@aot_parent` that matches no live window: no agent can kill
+  them.
 - **Caller identity** still comes from the pane id the shim sends in its
   handshake. Ownership is a guardrail, not a security boundary.
 
@@ -50,7 +51,7 @@ Backend (`src/backends/tmux/commands.rs`):
 - `Window.id` holds `#{window_id}` as a number (the `@` stripped); new field
   `Window.index` holds `#{window_index}`.
 - `list_windows` and `create_window` add `#{window_id}` to their formats;
-  `parse_window_line` reads 8 fields.
+  `parse_window_line` reads the extra field.
 - Window commands (`select_window`, `kill_window`, `rename_window`,
   `prompt_rename_window`, `capture_pane`, `send_keys`, `paste_buffer`) target
   `@N` instead of `<session>:<index>`.
@@ -65,69 +66,73 @@ TUI:
 
 MCP:
 
-- `find_window` matches `window.index`. Tools take and report indexes as they
-  do today, and call tmux with `window.id`.
+- Every tool that targets a window takes exactly one of `index` (integer) or
+  `id` (string `@N`). The window is looked up right before acting; an unknown
+  id is an error, never a fallback to an index. Shared helper in `tool.rs`
+  (replaces `index_argument`/`find_window`).
+- `list_windows`, `list_agents`, `new_window` and `new_agent` return both
+  `index` and `id`. Descriptions say the `id` keeps pointing at the same
+  window when indexes change.
 - `send_target`'s self check compares stable ids.
 
 Tests: fixtures, `FakeTmux` and `MockTmux` expectations get the new field and
-the `@N` targets. Add a test for a window whose index and id differ.
+the `@N` targets. Cover a window whose index and id differ, targeting by id
+after a renumber, and an unknown id.
 
-Changelog (Changed): "Windows are tracked by their stable tmux id, so moving
-or renumbering windows no longer confuses AOT."
+Docs: `docs/user-manual/mcp.md` (`index`/`id` arguments). Changelog (Changed):
+"Windows are tracked by their stable tmux id, so moving or renumbering windows
+no longer confuses AOT; MCP tools accept a window `id` as well as an `index`."
 
-## Step 2: relations state and target-free `reply_prompt`
+## Step 2: relations and target-free `reply_prompt`
 
-New module `src/frontends/mcp/relations.rs`:
+Backend:
 
-- Trait `Relations` with an in-memory implementation `RelationStore`
-  (`Mutex` inside, shared as `Arc<dyn Relations + Send + Sync>` with the tools
-  that need it, built in `all_tools`).
-- Data, keyed by stable window id:
-  - `parents: HashMap<u32, u32>`: child window → the window whose agent
-    created it.
-  - `messages`: ordered list of `{ from, to, replied }`, one per delivered
-    prompt or reply.
-- Operations:
-  - `record_created(parent, child)`;
-  - `parent_of(child) -> Option<u32>`;
-  - `record_message(from, to)`;
-  - `pending_from(to, from: Option<u32>) -> Option<u32>`: the latest unreplied
-    message to `to`, from a given sender or from anyone;
-  - `mark_replied(from, to)`: marks the latest unreplied message from `from`
-    to `to` as replied;
-  - `prune(live_ids)`: drops windows that no longer exist, so unowned
-    children lose their parent and old messages are freed.
-- Pruning runs at the start of each relation-aware call, against the
-  `list_windows` result it already fetches. No control-mode listener needed.
+- New `Tmux` method `set_window_option(id, name, value)` (`set-option -w -t @N`).
+- `list_windows` (and `create_window`) read the relations with self-describing
+  fields, e.g. `@aot_parent=#{@aot_parent}\t@aot_prompted_by=#{@aot_prompted_by}`;
+  empty values mean unset. `Window` gets `aot_parent: Option<u32>` and
+  `aot_prompted_by: Option<u32>`.
 
 Recording:
 
-- `new_window` and `new_agent` record `caller → created` when the caller's
-  window is known. Windows created from the TUI or by the user have no parent.
-- `send_prompt` and `reply_prompt` record `sender → target` after a
-  successful delivery, so the receiver can reply to a reply.
+- `new_window` and `new_agent` set `@aot_parent` on the created window when
+  the caller's window is known. Windows created from the TUI or by the user
+  have none.
+- `send_prompt` and `reply_prompt` set `@aot_prompted_by` on the receiver
+  after a successful delivery, overwriting the previous sender. A reply can
+  be replied to.
+
+Message header (replaces `[from agent N]`):
+
+```
+<aot-message from="@9" index="4" agent="claude" type="prompt">
+Review the changes in src/main.rs and tell me what breaks.
+</aot-message>
+```
+
+- `from`: sender's stable id; `index`: sender's index at send time; `agent`:
+  sender's agent name; `type`: `prompt` or `reply`.
+- `<aot-message` and `</aot-message>` inside the body are escaped, so a body
+  cannot fake a header. Control characters are still stripped.
 
 `reply_prompt`:
 
-- `index` becomes optional. Without it, the reply goes to the agent whose
-  latest prompt to the caller has no reply yet. With it, that agent must have
-  a prompt to the caller with no reply yet.
-- The answered message is marked replied, so the next `reply_prompt` without
-  an index goes to the next waiting agent.
-- Errors: no prompt waiting for a reply; the given agent has no prompt
-  waiting for a reply; the agent has closed since.
-- Description (draft): "Reply to the latest prompt from another agent, signed
-  with your index. Takes the reply, and optionally the index N from
-  \"[from agent N]\" to reply to an earlier prompt."
+- No target argument: the reply goes to the receiver's `@aot_prompted_by`,
+  checked to still be a live agent.
+- Errors: nothing to reply to; the sender has closed.
+- Description (draft): "Reply to the last agent that sent you a prompt."
+- Known limit: if a second agent prompts while the first prompt is being
+  handled, the reply goes to the second one. The header names the original
+  sender, so the agent can reach it with `send_prompt` and its `id`.
 
-Tests: `RelationStore` unit tests for each operation and pruning;
-`new_window`/`new_agent` record the parent; `send_prompt` records the message;
-`reply_prompt` with and without index, nothing pending, closed sender, and
-reply to a reply.
+Tests: option parsing (set, unset, dangling); parent recorded by
+`new_window`/`new_agent`; sender recorded by `send_prompt`/`reply_prompt`;
+header format and escaping; `reply_prompt` to the last sender, nothing to
+reply to, closed sender, reply to a reply.
 
-Docs: `docs/user-manual/mcp.md` (`reply_prompt` arguments, how replies are
-matched, relations lost on restart). Changelog (Changed): "`reply_prompt`
-replies to the latest waiting prompt when no index is given."
+Docs: `docs/user-manual/mcp.md` (message header, reply rule). Changelog
+(Changed): "Prompts between agents carry an `<aot-message>` header, and
+`reply_prompt` answers the last sender without a target."
 
 ## Step 3: kill tools (#92)
 
@@ -135,25 +140,24 @@ New tools `kill_window` and `kill_agent` (`tools/kill_window.rs`,
 `tools/kill_agent.rs`), mirroring `read_window`/`read_agent`, with a shared
 helper in `tool.rs`:
 
-- Argument: `index` (required).
+- Argument: `index` or `id`, as the other targeting tools.
 - `kill_agent` only targets agents; `kill_window` only targets non-agent
   windows.
-- Allowed when the target is the caller's own window, or its parent in
-  `Relations` is the caller's window.
+- Allowed when the target is the caller's own window, or its `@aot_parent` is
+  the caller's window.
 - Refused when the target is the session's last window.
-- Calls `tmux.kill_window(target.id)`, then prunes relations.
-- Not `read_only`.
+- Calls `tmux.kill_window(target.id)`. Not `read_only`.
 - Killing your own window ends the calling agent, so its result may never be
   delivered. Accepted.
 - Agent-visible text does not promise that every process ends (`nohup`,
-  `setsid` and SIGHUP-ignoring processes survive). Description draft: "End an
-  agent you started, or yourself." / "End a window you opened."
+  `setsid` and SIGHUP-ignoring processes survive). Description drafts: "End
+  an agent you started, or yourself." / "End a window you opened."
 
 Registry: add both after `reply_prompt`; update `test_all_tools_names_in_order`.
 
 Tests: kills own child; kills itself; refuses a window the user opened,
-another agent's child, an unowned orphan, the last window, and the wrong kind
-(agent vs. window); unknown caller.
+another agent's child, an orphan with a dangling parent, the last window, and
+the wrong kind (agent vs. window); unknown caller.
 
 Docs: `docs/user-manual/mcp.md` rows and the ownership rule. Changelog
 (Added): "MCP `kill_window` and `kill_agent` tools, limited to windows the
@@ -198,7 +202,9 @@ section.
 
 ## Out of scope
 
-- Persisting relations across AOT restarts.
+- An on-disk event log of relations, as a base for saving and restoring
+  sessions. Window ids reset with the tmux server, so a log must be tied to
+  one server run.
 - Showing relations in the TUI (e.g. a child marker or a tree view).
 - Killing grandchildren, or re-parenting orphans to the grandparent.
 - `new_agent` args allowlists and per-agent tool rules (#93).
