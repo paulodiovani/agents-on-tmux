@@ -53,7 +53,7 @@ Two top-level modules under `src/`:
     - `Theme` defines visual styles
     - `ui::draw` renders the interface
   - `mcp/` MCP server for agents running inside AOT
-    - `server.rs` unix socket server (`$XDG_RUNTIME_DIR/aot/mcp.sock`, first instance owns it) running in a background thread of the main process
+    - `server.rs` unix socket server (`$XDG_RUNTIME_DIR/aot/mcp/mcp.sock`, or the data dir without one, e.g. `~/Library/Application Support/aot/mcp/mcp.sock` on macOS; first instance owns it) running in a background thread of the main process
     - `shim.rs` the `aot mcp` stdio bridge agents spawn; sends the agent's `TMUX_PANE` in a handshake, then copies bytes both ways
     - `protocol.rs` hand-rolled JSON-RPC/MCP handler (`McpHandler`, `Protocol` trait), dual-era: legacy `initialize` and modern per-request `_meta`
     - `tools/` one file per tool implementing the `Tool` trait, registered in `registry.rs`; shared argument and target helpers in `tool.rs`
