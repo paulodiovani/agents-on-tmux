@@ -17,8 +17,8 @@ tmux `renumber-windows on`, closing a window shifts every index after it).
 
 | Step | Issue | Status | PR |
 |---|---|---|---|
-| 1. Stable window ids | #68 | ⬜ To do | |
-| 2. Relations and target-free `reply_prompt` | | ⬜ To do | |
+| 1. Stable window ids and `id` targets | #68 | ⬜ To do | |
+| 2. Relations, message header and target-free `reply_prompt` | | ⬜ To do | |
 | 3. Kill tools | #92 | ⬜ To do | |
 | 4. Tool access list | #93 | ⬜ To do | |
 
@@ -35,16 +35,58 @@ row.
   - `@aot_prompted_by`: stable id of the last agent that prompted this one.
     Only the last sender is kept: an agent answers one prompt at a time.
 - **Windows have two references.** The index is what the user sees and types
-  ("send hello to agent 4"); it is resolved once, at call time. The stable id
-  (`@N`) is what agents keep to refer to a window later. Tools accept either,
-  results and message headers carry both.
+  ("send hello to agent 4"). The stable id (`@N`) is what agents keep to refer
+  to a window later. Targeting tools take `id`, `index` or both; results carry
+  both.
+- **Both given must agree.** When `id` and `index` point at different windows,
+  the agent cannot know which one it means, so the call is refused. This error
+  names `list_agents`/`list_windows`, an accepted exception to the "no
+  pointers to other tools" rule.
+- **One purpose per tool.** `send_prompt` starts a conversation and
+  `reply_prompt` answers one; neither description mentions the other.
 - **Only direct children can be killed.** When a window closes, its children
   keep a dangling `@aot_parent` that matches no live window: no agent can kill
   them.
 - **Caller identity** still comes from the pane id the shim sends in its
   handshake. Ownership is a guardrail, not a security boundary.
 
-## Step 1: stable window ids (#68)
+## Target arguments
+
+Every tool that targets a window or agent gets the same two arguments, with
+`anyOf` requiring at least one (`oneOf` would forbid giving both):
+
+```json
+"properties": {
+  "id": {
+    "type": "string",
+    "pattern": "^@[0-9]+$",
+    "description": "Agent id, e.g. @9; give id, index or both"
+  },
+  "index": {
+    "type": "integer",
+    "minimum": 0,
+    "description": "Agent index; give id, index or both"
+  }
+},
+"anyOf": [{ "required": ["id"] }, { "required": ["index"] }]
+```
+
+Window tools say "Window id"/"Window index". Shown below as `<target>`.
+
+Resolution (shared helper in `tool.rs`, replacing `index_argument` and
+`find_window`):
+
+- Look the window up right before acting, by id when given, else by index.
+- Neither given (a client that dropped `anyOf`): "Give the agent id or index".
+- Unknown id: "No agent with id @9". An id never falls back to an index.
+- Both given and not the same window: "Index 4 is agent @12, not @9; call
+  list_agents to check the target" (`list_windows` for window tools).
+
+The `anyOf` is to be checked against several agents during review. If an
+agent refuses the tool because of it, drop the `anyOf` and keep the runtime
+check; if a client drops it silently, that is fine.
+
+## Step 1: stable window ids and `id` targets (#68)
 
 Backend (`src/backends/tmux/commands.rs`):
 
@@ -64,33 +106,121 @@ TUI:
 - `ui.rs` shows `window.index` next to the name.
 - Debug logs keep `@{}`, which now prints a real window id.
 
-MCP:
+MCP: `send_target`'s self check compares stable ids. The prompt signature
+stays `[from agent N]` until step 2 replaces it. Tool changes:
 
-- Every tool that targets a window takes exactly one of `index` (integer) or
-  `id` (string `@N`). The window is looked up right before acting; an unknown
-  id is an error, never a fallback to an index. Shared helper in `tool.rs`
-  (replaces `index_argument`/`find_window`).
-- `list_windows`, `list_agents`, `new_window` and `new_agent` return both
-  `index` and `id`. Descriptions say the `id` keeps pointing at the same
-  window when indexes change.
-- `send_target`'s self check compares stable ids.
+`list_windows` / `list_agents` (no arguments; results gain `id`):
+
+```
+List windows running a shell or a command. Returns {"windows": [{"id", "index", "name", "command", "current_dir", "active"}]}.
+List agents: windows running an AI coding agent. Returns {"agents": [{"id", "index", "name", "agent", "command", "current_dir", "active"}]}.
+```
+
+`new_window` / `new_agent` (arguments unchanged; results gain `id`):
+
+```
+... Returns {"id", "index", "name", "current_dir"}.
+... Returns {"id", "index", "name", "agent", "current_dir"}.
+```
+
+`read_window` / `read_agent`:
+
+```json
+{
+  "description": "Read the latest output of a window as plain text. Takes the window id or index and an optional number of lines (default 50, max 2000).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      <target>,
+      "lines": { "type": "integer", "minimum": 1, "maximum": 2000, "default": 50, "description": "How many of the latest lines to return" }
+    },
+    "anyOf": [{ "required": ["id"] }, { "required": ["index"] }],
+    "additionalProperties": false
+  }
+}
+```
+
+`read_agent`: same schema with agent wording, "Read the latest output of an
+agent as plain text. Takes the agent id or index and ...".
+
+`rename_window` / `rename_agent`:
+
+```json
+{
+  "description": "Rename a window. Takes the window id or index and the new name, a single line. Returns {\"id\", \"index\", \"name\"}.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      <target>,
+      "name": { "type": "string", "description": "New name, a single line" }
+    },
+    "required": ["name"],
+    "anyOf": [{ "required": ["id"] }, { "required": ["index"] }],
+    "additionalProperties": false
+  }
+}
+```
+
+`rename_agent`: "Rename an agent, including yourself. Takes the agent id or
+index and ...".
+
+`send_command`:
+
+```json
+{
+  "description": "Run a command in a window running a shell. Takes the window id or index and the command as an array: the program followed by its arguments, e.g. [\"cargo\", \"test\"]; each element is passed as one argument. Returns once the command is sent.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      <target>,
+      "command": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Program followed by its arguments, e.g. [\"ls\", \"-la\"]" }
+    },
+    "required": ["command"],
+    "anyOf": [{ "required": ["id"] }, { "required": ["index"] }],
+    "additionalProperties": false
+  }
+}
+```
+
+`send_prompt`:
+
+```json
+{
+  "description": "Give another agent a prompt, signed with your id. Takes the agent id or index and the prompt; multi-line prompts are fine.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      <target>,
+      "prompt": { "type": "string", "description": "Prompt to submit to the agent" }
+    },
+    "required": ["prompt"],
+    "anyOf": [{ "required": ["id"] }, { "required": ["index"] }],
+    "additionalProperties": false
+  }
+}
+```
+
+`reply_prompt` keeps taking `index` until step 2 drops its target.
 
 Tests: fixtures, `FakeTmux` and `MockTmux` expectations get the new field and
 the `@N` targets. Cover a window whose index and id differ, targeting by id
-after a renumber, and an unknown id.
+after a renumber, an unknown id, both given and matching, both given and not
+matching, and neither given.
 
-Docs: `docs/user-manual/mcp.md` (`index`/`id` arguments). Changelog (Changed):
-"Windows are tracked by their stable tmux id, so moving or renumbering windows
-no longer confuses AOT; MCP tools accept a window `id` as well as an `index`."
+Docs: `docs/user-manual/mcp.md` (`id`/`index` arguments and results).
+Changelog (Changed): "Windows are tracked by their stable tmux id, so moving
+or renumbering windows no longer confuses AOT; MCP tools take a window `id`
+as well as an `index`."
 
-## Step 2: relations and target-free `reply_prompt`
+## Step 2: relations, message header and target-free `reply_prompt`
 
 Backend:
 
 - New `Tmux` method `set_window_option(id, name, value)` (`set-option -w -t @N`).
 - `list_windows` (and `create_window`) read the relations with self-describing
-  fields, e.g. `@aot_parent=#{@aot_parent}\t@aot_prompted_by=#{@aot_prompted_by}`;
-  empty values mean unset. `Window` gets `aot_parent: Option<u32>` and
+  fields matching the option names, e.g.
+  `@aot_parent=#{@aot_parent}\t@aot_prompted_by=#{@aot_prompted_by}`; empty
+  values mean unset. `Window` gets `aot_parent: Option<u32>` and
   `aot_prompted_by: Option<u32>`.
 
 Recording:
@@ -105,30 +235,51 @@ Recording:
 Message header (replaces `[from agent N]`):
 
 ```
-<aot-message from="@9" index="4" agent="claude" type="prompt">
+<aot-message from="@9" name="reviewer" type="prompt" reply-with="reply_prompt">
 Review the changes in src/main.rs and tell me what breaks.
 </aot-message>
 ```
 
-- `from`: sender's stable id; `index`: sender's index at send time; `agent`:
-  sender's agent name; `type`: `prompt` or `reply`.
-- `<aot-message` and `</aot-message>` inside the body are escaped, so a body
-  cannot fake a header. Control characters are still stripped.
+- `from`: sender's stable id.
+- `name`: sender's window name (the role given with `rename_agent`); the agent
+  kind is available from `list_agents`.
+- `type`: set by the tool, `prompt` from `send_prompt`, `reply` from
+  `reply_prompt`; not an argument.
+- `reply-with`: points the receiver at `reply_prompt` where it decides how to
+  answer. Agents tend to answer with `send_prompt`, whose name matches "send
+  my answer"; the hint is in the message, not in a tool description. To be
+  validated in review; drop it if it does not help.
+- Attribute values are escaped, and `<aot-message` / `</aot-message>` inside
+  the body are escaped, so a body cannot fake a header. Control characters are
+  still stripped.
 
-`reply_prompt`:
+`reply_prompt` (target removed):
 
-- No target argument: the reply goes to the receiver's `@aot_prompted_by`,
-  checked to still be a live agent.
+```json
+{
+  "description": "Reply to the last agent that gave you a prompt, signed with your id.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "prompt": { "type": "string", "description": "Reply to send" }
+    },
+    "required": ["prompt"],
+    "additionalProperties": false
+  }
+}
+```
+
+- The reply goes to the caller's `@aot_prompted_by`, checked to still be a
+  live agent.
 - Errors: nothing to reply to; the sender has closed.
-- Description (draft): "Reply to the last agent that sent you a prompt."
 - Known limit: if a second agent prompts while the first prompt is being
   handled, the reply goes to the second one. The header names the original
-  sender, so the agent can reach it with `send_prompt` and its `id`.
+  sender, so the agent can still reach it by id.
 
 Tests: option parsing (set, unset, dangling); parent recorded by
 `new_window`/`new_agent`; sender recorded by `send_prompt`/`reply_prompt`;
-header format and escaping; `reply_prompt` to the last sender, nothing to
-reply to, closed sender, reply to a reply.
+header format, `type` per tool, attribute and body escaping; `reply_prompt` to
+the last sender, nothing to reply to, closed sender, reply to a reply.
 
 Docs: `docs/user-manual/mcp.md` (message header, reply rule). Changelog
 (Changed): "Prompts between agents carry an `<aot-message>` header, and
@@ -140,7 +291,22 @@ New tools `kill_window` and `kill_agent` (`tools/kill_window.rs`,
 `tools/kill_agent.rs`), mirroring `read_window`/`read_agent`, with a shared
 helper in `tool.rs`:
 
-- Argument: `index` or `id`, as the other targeting tools.
+```json
+{
+  "name": "kill_agent",
+  "description": "End an agent you started, or yourself. Takes the agent id or index.",
+  "inputSchema": {
+    "type": "object",
+    "properties": { <target> },
+    "anyOf": [{ "required": ["id"] }, { "required": ["index"] }],
+    "additionalProperties": false
+  }
+}
+```
+
+`kill_window`: "End a window you opened. Takes the window id or index.", same
+schema with window wording.
+
 - `kill_agent` only targets agents; `kill_window` only targets non-agent
   windows.
 - Allowed when the target is the caller's own window, or its `@aot_parent` is
@@ -150,14 +316,14 @@ helper in `tool.rs`:
 - Killing your own window ends the calling agent, so its result may never be
   delivered. Accepted.
 - Agent-visible text does not promise that every process ends (`nohup`,
-  `setsid` and SIGHUP-ignoring processes survive). Description drafts: "End
-  an agent you started, or yourself." / "End a window you opened."
+  `setsid` and SIGHUP-ignoring processes survive).
 
 Registry: add both after `reply_prompt`; update `test_all_tools_names_in_order`.
 
 Tests: kills own child; kills itself; refuses a window the user opened,
 another agent's child, an orphan with a dangling parent, the last window, and
-the wrong kind (agent vs. window); unknown caller.
+the wrong kind (agent vs. window); unknown caller; target resolution as in
+step 1.
 
 Docs: `docs/user-manual/mcp.md` rows and the ownership rule. Changelog
 (Added): "MCP `kill_window` and `kill_agent` tools, limited to windows the
@@ -198,7 +364,7 @@ agents can use."
 
 One PR per step, in order. Step 4 is independent and can go at any point.
 Each PR closes its issue (#68, none, #92, #93) and has a manual How to test
-section.
+section, including a check of the new schemas with several agents.
 
 ## Out of scope
 
