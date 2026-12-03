@@ -377,7 +377,9 @@ the `@N` targets. Cover a window whose index and id differ, targeting by id
 after a renumber, an unknown id, both given and matching, both given and not
 matching, and neither given.
 
-Docs: `docs/user-manual/mcp.md` (`id`/`index` arguments and results).
+Docs: `docs/user-manual/mcp.md` (`id`/`index` arguments and results); a new
+ADR records stable window ids and `id`/`index` targets, and AGENTS.md lists
+it.
 Changelog (Changed): "Windows are tracked by their stable tmux id, so moving
 or renumbering windows no longer confuses AOT; MCP tools take a window `id`
 as well as an `index`."
@@ -610,7 +612,7 @@ tools.
    - Do not change any file, commit, or switch branches.
    - Do not build, run tests, linters or the app; CI does that.
    - Check code quality, and that the change follows the plan step, the
-     rules in AGENTS.md, and the ADRs in docs/adr (when the folder exists).
+     rules in AGENTS.md, and the ADRs in docs/adr.
    - List each finding with file:line, the rule or reason, and a suggested
      fix; say so when there are none.
 
