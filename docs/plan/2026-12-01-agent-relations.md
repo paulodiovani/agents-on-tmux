@@ -572,7 +572,54 @@ agents can use."
 
 One PR per step, in order. Step 4 is independent and can go at any point.
 Each PR closes its issue (#68, none, #92, #93) and has a manual How to test
-section, including a check of the new schemas with several agents.
+section, including a check of the new schemas with several agents. Each step
+goes through the [review](#review-after-each-step) before its PR is opened.
+
+## Review after each step
+
+When a step's code is committed on its branch, and before its PR is opened,
+the implementing agent asks a reviewer agent to check it through AOT's MCP
+tools.
+
+1. Start the reviewer with `new_agent`:
+
+   ```json
+   {
+     "command": "omp",
+     "args": ["--model", "opencode-go/qwen3.7-plus"],
+     "name": "aot-review",
+     "dir": "<absolute path of the repository>"
+   }
+   ```
+
+   `opencode-go/qwen3.7-plus` is Qwen 3.7 Plus from the OpenCode Go provider,
+   as `omp` names it.
+
+2. Give it the review with `send_prompt`, targeting the `aot-review` agent
+   returned by step 1. Fill in the step and the base branch: `main`, or the
+   previous step's branch when the PRs are stacked.
+
+   ```text
+   Review the local branch <branch> against its base <base>
+   (git diff <base>...HEAD, git log <base>..HEAD). It implements step <N>
+   of docs/plan/2026-12-01-agent-relations.md.
+
+   - Do not change any file, commit, or switch branches.
+   - Do not build, run tests, linters or the app; CI does that.
+   - Check code quality, and that the change follows the plan step, the
+     rules in AGENTS.md, and the ADRs in docs/adr (when the folder exists).
+   - List each finding with file:line, the rule or reason, and a suggested
+     fix; say so when there are none.
+
+   When done, send your feedback back with reply_prompt.
+   ```
+
+3. Wait for the reply, fix what holds up, and note in the PR description
+   which findings were addressed or set aside and why.
+
+Until step 2 lands, `reply_prompt` takes a target: the reviewer replies to
+the index in the prompt's signature. From step 2 on, it replies to the
+implementing agent without a target.
 
 ## Out of scope
 
