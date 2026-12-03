@@ -620,6 +620,10 @@ tools.
 3. Wait for the reply, fix what holds up, and note in the PR description
    which findings were addressed or set aside and why.
 
+The step is complete only when the review has run and every finding is
+addressed (fixed, or set aside with a reason). Until then its tracker row
+stays 🔍 In review and the next step does not start.
+
 Until step 2 lands, `reply_prompt` takes a target: the reviewer replies to
 the index in the prompt's signature. From step 2 on, it replies to the
 implementing agent without a target.
