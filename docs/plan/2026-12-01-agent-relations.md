@@ -22,8 +22,10 @@ tmux `renumber-windows on`, closing a window shifts every index after it).
 | 3. Kill tools | #92 | ⬜ To do | |
 | 4. Tool access list | #93 | ⬜ To do | |
 
-Status: ⬜ To do, 🚧 In progress, ✅ Done (date). Each step's PR updates its
-row.
+Status: ⬜ To do, 🚧 In progress, 🔍 In review, ✅ Done (date). Each step's PR
+updates its row. A step is done only after its [review](#review-after-each-step)
+has run and every finding is addressed; the next step does not start before
+that.
 
 ## Decisions
 
@@ -573,7 +575,8 @@ agents can use."
 One PR per step, in order. Step 4 is independent and can go at any point.
 Each PR closes its issue (#68, none, #92, #93) and has a manual How to test
 section, including a check of the new schemas with several agents. Each step
-goes through the [review](#review-after-each-step) before its PR is opened.
+goes through the [review](#review-after-each-step) before its PR is opened,
+and the next step starts only once that review is addressed.
 
 ## Review after each step
 
