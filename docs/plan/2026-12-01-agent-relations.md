@@ -15,16 +15,16 @@ tmux `renumber-windows on`, closing a window shifts every index after it).
 
 ## Tracker
 
-| Step | Issue | Status | PR |
+| Task | Issue | Status | PR |
 |---|---|---|---|
 | 1. Stable window ids and `id` targets | #68 | ⬜ To do | |
 | 2. Relations, message header and target-free `reply_prompt` | | ⬜ To do | |
 | 3. Kill tools | #92 | ⬜ To do | |
 | 4. Tool access list | #93 | ⬜ To do | |
 
-Status: ⬜ To do, 🚧 In progress, 🔍 In review, ✅ Done (date). Each step's PR
-updates its row. A step is done only after its [review](#review-after-each-step)
-has run and every finding is addressed; the next step does not start before
+Status: ⬜ To do, 🚧 In progress, 🔍 In review, ✅ Done (date). Each task's PR
+updates its row. A task is done only after its [review](#review-after-each-task)
+has run and every finding is addressed; the next task does not start before
 that.
 
 ## Decisions
@@ -40,6 +40,11 @@ that.
   ("send hello to agent 4"). The stable id (`@N`) is what agents keep to refer
   to a window later. Targeting tools take `id`, `index` or both; results carry
   both.
+- **An id always carries its `@`.** `Window.id` stores the tmux id as is
+  (`"@9"`), and every tool result and argument uses that form; an index is
+  always a plain integer. Agents never convert between forms, and the two can
+  never be mistaken for each other, also in user instructions: "read window 2"
+  means index 2, "read window @2" means id @2.
 - **Both given must agree.** When `id` and `index` point at different windows,
   the agent cannot know which one it means, so the call is refused. This error
   names `list_agents`/`list_windows`, an accepted exception to the "no
@@ -57,7 +62,14 @@ that.
 Every tool that targets a window or agent gets the same two arguments, `id`
 and `index`, with `anyOf` requiring at least one (`oneOf` would forbid giving
 both). Agent tools describe them as "Agent id"/"Agent index", window tools as
-"Window id"/"Window index". The full schema of each tool is in its step.
+"Window id"/"Window index". The full schema of each tool is in its task.
+
+Formats are strict, with no coercion:
+
+- `id` is a string matching `^@[0-9]+$`. `33` or `"33"` is refused: "Window
+  ids start with @, e.g. @33" ("Agent ids …" for agent tools).
+- `index` is a JSON integer. `"3"` or `"@3"` is refused: "Window index is an
+  integer, e.g. 3" (today's `index_argument` also accepts `"3"`; that goes).
 
 Resolution (shared helper in `tool.rs`, replacing `index_argument` and
 `find_window`):
@@ -72,28 +84,36 @@ The `anyOf` is to be checked against several agents during review. If an
 agent refuses the tool because of it, drop the `anyOf` and keep the runtime
 check; if a client drops it silently, that is fine.
 
-## Step 1: stable window ids and `id` targets (#68)
+## Task 1: stable window ids and `id` targets (#68)
 
 Backend (`src/backends/tmux/commands.rs`):
 
-- `Window.id` holds `#{window_id}` as a number (the `@` stripped); new field
-  `Window.index` holds `#{window_index}`.
+- `Window.id: String` holds `#{window_id}` as tmux prints it (`"@9"`), never
+  parsed to a number; new field `Window.index: u32` holds `#{window_index}`.
 - `list_windows` and `create_window` add `#{window_id}` to their formats;
   `parse_window_line` reads the extra field.
 - Window commands (`select_window`, `kill_window`, `rename_window`,
   `prompt_rename_window`, `capture_pane`, `send_keys`, `paste_buffer`) target
-  `@N` instead of `<session>:<index>`.
+  the id as is (`-t @9`) instead of `<session>:<index>`.
 - `window_for_pane` returns `#{window_id}`.
 
 TUI:
 
-- Selection, focus and `last_focused_id` keep using `id`, which now survives
-  moves and renumbering.
+- Selection, focus and `last_focused_id` keep using `id` (now a `String`),
+  which survives moves and renumbering.
 - `ui.rs` shows `window.index` next to the name.
-- Debug logs keep `@{}`, which now prints a real window id.
+- Debug logs print the id as is (`{}` instead of `@{}`).
 
-MCP: `send_target`'s self check compares stable ids. The prompt signature
-stays `[from agent N]` until step 2 replaces it. Tool changes:
+MCP:
+
+- `send_target`'s self check compares stable ids.
+- Every result carries `id` as the `"@9"` string and `index` as an integer.
+- The server instructions (`INSTRUCTIONS` in `protocol.rs`) say windows and
+  agents have an id (e.g. @9) that stays the same and an index (e.g. 3) that
+  can change when windows move.
+- The prompt signature stays `[from agent N]` until task 2 replaces it.
+
+Tool changes:
 
 `list_windows` (arguments unchanged; results gain `id`):
 
@@ -370,12 +390,13 @@ built from the known agents at runtime):
 }
 ```
 
-`reply_prompt` keeps taking `index` until step 2 drops its target.
+`reply_prompt` keeps taking `index` until task 2 drops its target.
 
 Tests: fixtures, `FakeTmux` and `MockTmux` expectations get the new field and
 the `@N` targets. Cover a window whose index and id differ, targeting by id
 after a renumber, an unknown id, both given and matching, both given and not
-matching, and neither given.
+matching, and neither given; ids without `@` (`33`, `"33"`) and non-integer
+indexes (`"3"`, `"@3"`) refused; results carry `"@N"` ids.
 
 Docs: `docs/user-manual/mcp.md` (`id`/`index` arguments and results); a new
 ADR records stable window ids and `id`/`index` targets, and AGENTS.md lists
@@ -384,7 +405,7 @@ Changelog (Changed): "Windows are tracked by their stable tmux id, so moving
 or renumbering windows no longer confuses AOT; MCP tools take a window `id`
 as well as an `index`."
 
-## Step 2: relations, message header and target-free `reply_prompt`
+## Task 2: relations, message header and target-free `reply_prompt`
 
 Backend:
 
@@ -392,8 +413,8 @@ Backend:
 - `list_windows` (and `create_window`) read the relations with self-describing
   fields matching the option names, e.g.
   `@aot_parent=#{@aot_parent}\t@aot_prompted_by=#{@aot_prompted_by}`; empty
-  values mean unset. `Window` gets `aot_parent: Option<u32>` and
-  `aot_prompted_by: Option<u32>`.
+  values mean unset. `Window` gets `aot_parent: Option<String>` and
+  `aot_prompted_by: Option<String>`, holding ids as `"@9"`.
 
 Recording:
 
@@ -461,7 +482,7 @@ Docs: `docs/user-manual/mcp.md` (message header, reply rule). Changelog
 (Changed): "Prompts between agents carry an `<aot-message>` header, and
 `reply_prompt` answers the last sender without a target."
 
-## Step 3: kill tools (#92)
+## Task 3: kill tools (#92)
 
 New tools `kill_window` and `kill_agent` (`tools/kill_window.rs`,
 `tools/kill_agent.rs`), mirroring `read_window`/`read_agent`, with a shared
@@ -535,13 +556,13 @@ Registry: add both after `reply_prompt`; update `test_all_tools_names_in_order`.
 Tests: kills own child; kills itself; refuses a window the user opened,
 another agent's child, an orphan with a dangling parent, the last window, and
 the wrong kind (agent vs. window); unknown caller; target resolution as in
-step 1.
+task 1.
 
 Docs: `docs/user-manual/mcp.md` rows and the ownership rule. Changelog
 (Added): "MCP `kill_window` and `kill_agent` tools, limited to windows the
 caller created and its own window."
 
-## Step 4: tool access list (#93)
+## Task 4: tool access list (#93)
 
 Config (`src/backends/config.rs`) and CLI (`src/main.rs`):
 
@@ -574,15 +595,17 @@ agents can use."
 
 ## Order and PRs
 
-One PR per step, in order. Step 4 is independent and can go at any point.
+Each task produces a single branch and PR, stacked: task 1 branches from
+`main`, each later task from the previous task's branch. Task 4 does not
+depend on the others and can move up the stack.
 Each PR closes its issue (#68, none, #92, #93) and has a manual How to test
-section, including a check of the new schemas with several agents. Each step
-goes through the [review](#review-after-each-step) before its PR is opened,
-and the next step starts only once that review is addressed.
+section, including a check of the new schemas with several agents. Each task
+goes through the [review](#review-after-each-task) before its PR is opened,
+and the next task starts only once that review is addressed.
 
-## Review after each step
+## Review after each task
 
-When a step's code is committed on its branch, and before its PR is opened,
+When a task's code is committed on its branch, and before its PR is opened,
 the implementing agent asks a reviewer agent to check it through AOT's MCP
 tools.
 
@@ -601,17 +624,17 @@ tools.
    as `omp` names it.
 
 2. Give it the review with `send_prompt`, targeting the `aot-review` agent
-   returned by step 1. Fill in the step and the base branch: `main`, or the
-   previous step's branch when the PRs are stacked.
+   returned by `new_agent`. Fill in the task and its base branch: `main` for
+   task 1, otherwise the previous task's branch.
 
    ```text
    Review the local branch <branch> against its base <base>
-   (git diff <base>...HEAD, git log <base>..HEAD). It implements step <N>
+   (git diff <base>...HEAD, git log <base>..HEAD). It implements task <N>
    of docs/plan/2026-12-01-agent-relations.md.
 
    - Do not change any file, commit, or switch branches.
    - Do not build, run tests, linters or the app; CI does that.
-   - Check code quality, and that the change follows the plan step, the
+   - Check code quality, and that the change follows the plan task, the
      rules in AGENTS.md, and the ADRs in docs/adr.
    - List each finding with file:line, the rule or reason, and a suggested
      fix; say so when there are none.
@@ -622,12 +645,12 @@ tools.
 3. Wait for the reply, fix what holds up, and note in the PR description
    which findings were addressed or set aside and why.
 
-The step is complete only when the review has run and every finding is
+The task is complete only when the review has run and every finding is
 addressed (fixed, or set aside with a reason). Until then its tracker row
-stays 🔍 In review and the next step does not start.
+stays 🔍 In review and the next task does not start.
 
-Until step 2 lands, `reply_prompt` takes a target: the reviewer replies to
-the index in the prompt's signature. From step 2 on, it replies to the
+Until task 2 lands, `reply_prompt` takes a target: the reviewer replies to
+the index in the prompt's signature. From task 2 on, it replies to the
 implementing agent without a target.
 
 ## Out of scope
