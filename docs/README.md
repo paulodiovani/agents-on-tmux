@@ -11,6 +11,8 @@ This directory contains the static landing page for Agents on TMUX, hosted on Gi
   - `recommended-tmux-config.html` — Rendered HTML page
   - `mcp.md` — Source markdown for the MCP server page
   - `mcp.html` — Rendered HTML page
+- `adr/` — Architecture Decision Records (see `adr/README.md`)
+- `plan/` — Date-prefixed implementation plans
 - `README.md` — This file
 
 ## Demo
