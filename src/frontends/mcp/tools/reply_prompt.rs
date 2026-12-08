@@ -89,6 +89,7 @@ mod tests {
     use crate::backends::tmux::{MockTmux, TmuxError, Window};
     use crate::frontends::mcp::tools::tool::tests::window;
     use mockall::predicate::eq;
+    use std::sync::Mutex;
 
     fn tool(tmux: MockTmux) -> ReplyPrompt {
         ReplyPrompt {
@@ -143,6 +144,47 @@ mod tests {
         let output = tool(tmux).call(&json!({ "prompt": "hello" }), &caller());
 
         assert_eq!(output, ToolOutput::text("Sent reply to agent @15"));
+    }
+
+    #[test]
+    fn test_reply_to_a_reply() {
+        let mut me = window(2, "me", "claude", "/");
+        me.aot_prompted_by = Some("@15".into());
+        let windows = Arc::new(Mutex::new(vec![me, window(5, "asker", "codex", "/")]));
+        let pasted = Arc::new(Mutex::new(Vec::new()));
+        let mut tmux = MockTmux::new();
+        let listed = windows.clone();
+        tmux.expect_list_windows()
+            .returning(move || Ok(listed.lock().unwrap().clone()));
+        tmux.expect_window_for_pane()
+            .returning(|pane| Ok(pane.replace('%', "@")));
+        let log = pasted.clone();
+        tmux.expect_paste_buffer().returning(move |id, _| {
+            log.lock().unwrap().push(id.to_string());
+            Ok(())
+        });
+        tmux.expect_send_keys().returning(|_, _, _| Ok(()));
+        let recorded = windows.clone();
+        tmux.expect_set_window_option()
+            .returning(move |id, _, sender| {
+                for window in recorded.lock().unwrap().iter_mut() {
+                    if window.id == id {
+                        window.aot_prompted_by = Some(sender.to_string());
+                    }
+                }
+                Ok(())
+            });
+        let tool = tool(tmux);
+        let from = |pane: &str| CallContext {
+            pane: Some(pane.into()),
+        };
+
+        let first = tool.call(&json!({ "prompt": "done" }), &from("%12"));
+        let second = tool.call(&json!({ "prompt": "thanks" }), &from("%15"));
+
+        assert_eq!(first, ToolOutput::text("Sent reply to agent @15"));
+        assert_eq!(second, ToolOutput::text("Sent reply to agent @12"));
+        assert_eq!(*pasted.lock().unwrap(), ["@15", "@12"]);
     }
 
     #[test]
