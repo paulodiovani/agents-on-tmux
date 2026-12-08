@@ -15,12 +15,12 @@ tmux `renumber-windows on`, closing a window shifts every index after it).
 
 ## Tracker
 
-| Task | Issue | Status | PR |
-|---|---|---|---|
-| 1. Stable window ids and `id` targets | #68 | ⬜ To do | |
-| 2. Relations, message header and target-free `reply_prompt` | | ⬜ To do | |
-| 3. Kill tools | #92 | ⬜ To do | |
-| 4. Tool access list | #93 | ⬜ To do | |
+| Task                                                        | Issue | Status   | PR  |
+| ----------------------------------------------------------- | ----- | -------- | --- |
+| 1. Stable window ids and `id` targets                       | #68   | ⬜ To do |     |
+| 2. Relations, message header and target-free `reply_prompt` |       | ⬜ To do |     |
+| 3. Kill tools                                               | #92   | ⬜ To do |     |
+| 4. Tool access list                                         | #93   | ⬜ To do |     |
 
 Status: ⬜ To do, 🚧 In progress, 🔍 In review, ✅ Done (date). Each task's PR
 updates its row. A task is done only after its [review](#review-after-each-task)
