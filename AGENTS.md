@@ -46,11 +46,11 @@ Binary crate (`aot`, package name `agents-on-tmux`).
 Two top-level modules under `src/`:
 
 - `backends/` — tmux communication interface
-  - `Tmux` trait defines the contract (session management, watch_events, window CRUD, split_window, resize_pane, list_keys, show_options, prompt_rename_window, capture_pane, window_for_pane, send_keys, paste_buffer, rename_window)
+  - `Tmux` trait defines the contract (session management, watch_events, window CRUD, split_window, resize_pane, list_keys, show_options, prompt_rename_window, capture_pane, window_for_pane, send_keys, paste_buffer, rename_window, set_window_option)
   - `TmuxDriver<E: CommandExecutor>` implements `Tmux` with dependency injection
   - `CommandExecutor` trait abstracts tmux command execution (real `ShellCommandExecutor` + mock for tests)
   - `watch_events` streams a session's control-mode events (`TmuxEvent`) from a background thread
-  - `Window` struct represents tmux window state (id `@N`, index, name, running_command, started_at, notification_pending, is_active, current_dir)
+  - `Window` struct represents tmux window state (id `@N`, index, name, running_command, started_at, notification_pending, is_active, current_dir, and the `@aot_parent`/`@aot_prompted_by` relation options)
   - `KeyBinding` struct represents a tmux key binding (key, command)
   - `TmuxError` enum for error handling
   - `agents.rs` identifies agents by name and command

@@ -621,6 +621,8 @@ mod tests {
                 is_active: false,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(125)),
+                aot_parent: None,
+                aot_prompted_by: None,
             },
             Window {
                 id: "@2".to_string(),
@@ -632,6 +634,8 @@ mod tests {
                 is_active: true,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(45)),
+                aot_parent: None,
+                aot_prompted_by: None,
             },
         ])
     }
@@ -653,6 +657,8 @@ mod tests {
             is_active: true,
             notification_pending: false,
             started_at: Some(Instant::now() - Duration::from_secs(seconds)),
+            aot_parent: None,
+            aot_prompted_by: None,
         }
     }
 
@@ -1301,6 +1307,8 @@ mod tests {
                 is_active: false,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(60)),
+                aot_parent: None,
+                aot_prompted_by: None,
             },
             Window {
                 id: "@2".to_string(),
@@ -1312,6 +1320,8 @@ mod tests {
                 is_active: true,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(30)),
+                aot_parent: None,
+                aot_prompted_by: None,
             },
         ]);
         let frame_area = Rect {
@@ -1369,6 +1379,8 @@ mod tests {
                 is_active: false,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(60)),
+                aot_parent: None,
+                aot_prompted_by: None,
             },
             Window {
                 id: "@2".to_string(),
@@ -1380,6 +1392,8 @@ mod tests {
                 is_active: true,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(30)),
+                aot_parent: None,
+                aot_prompted_by: None,
             },
         ]);
         let frame_area = Rect {
@@ -1438,6 +1452,8 @@ mod tests {
                 is_active: true,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(60)),
+                aot_parent: None,
+                aot_prompted_by: None,
             },
             Window {
                 id: "@2".to_string(),
@@ -1449,6 +1465,8 @@ mod tests {
                 is_active: false,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(30)),
+                aot_parent: None,
+                aot_prompted_by: None,
             },
             Window {
                 id: "@3".to_string(),
@@ -1460,6 +1478,8 @@ mod tests {
                 is_active: false,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(10)),
+                aot_parent: None,
+                aot_prompted_by: None,
             },
         ]);
         // 3 agents, 0 regular windows. Active tab = Agents.

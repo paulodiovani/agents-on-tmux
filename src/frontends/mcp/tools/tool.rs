@@ -2,8 +2,8 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-use crate::backends::tmux::{Tmux, Window, is_window_id};
-use crate::backends::{agents, shell};
+use crate::backends::tmux::{PARENT_OPTION, Tmux, Window, is_window_id};
+use crate::backends::{agents, logger, shell};
 
 /// An MCP tool exposed to agents through the AOT MCP server.
 pub trait Tool: Send + Sync {
@@ -296,6 +296,20 @@ pub fn caller_window(tmux: &dyn Tmux, context: &CallContext) -> Result<Window, T
         .ok_or_else(|| ToolOutput::error(format!("Failed to identify your own window {id}")))
 }
 
+/// Records the calling agent's window as the parent of `window`, when the
+/// caller's window is known.
+pub fn record_parent(tmux: &dyn Tmux, context: &CallContext, window: &Window) {
+    let Some(pane) = context.pane.as_deref() else {
+        return;
+    };
+    let recorded = tmux
+        .window_for_pane(pane)
+        .and_then(|parent| tmux.set_window_option(&window.id, PARENT_OPTION, &parent));
+    if let Err(error) = recorded {
+        logger::error!("mcp: recording the parent of {} failed: {error}", window.id);
+    }
+}
+
 /// Resolves and validates the target of a send tool: the window must exist,
 /// be an agent window exactly when `kind` is `Agent`, and not be the caller's own.
 pub fn send_target(
@@ -359,6 +373,8 @@ pub(super) mod tests {
             is_active: false,
             notification_pending: false,
             started_at: None,
+            aot_parent: None,
+            aot_prompted_by: None,
         }
     }
 

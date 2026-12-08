@@ -122,7 +122,7 @@ The two forms never overlap: "window 3" means index 3, and "window @3" means id 
 | `rename_agent`   | Rename an agent, including the caller itself                                             |
 | `send_command`   | Run a command (program and arguments) in a window running a shell                        |
 | `send_prompt`    | Give a prompt to another agent                                                           |
-| `reply_prompt`   | Reply to a prompt received from another agent                                            |
+| `reply_prompt`   | Reply to the last agent that gave the caller a prompt                                    |
 
 Notes:
 
@@ -135,13 +135,21 @@ Notes:
 
 ### Prompts between agents
 
-Prompts sent with `send_prompt` and `reply_prompt` are signed with the sender's index:
+Prompts sent with `send_prompt` and `reply_prompt` arrive wrapped in a header that names the sender:
 
 ```
-[from agent 2] Please review the changes in src/main.rs
+<aot-message from="@9" name="reviewer" type="prompt" reply-with="reply_prompt">
+Please review the changes in src/main.rs
+</aot-message>
 ```
 
-The receiving agent knows who sent the prompt and, when a reply is needed, answers with `reply_prompt` using that index. Not every prompt needs a reply.
+- `from` is the sender's id and `name` its window name.
+- `type` is `prompt` for `send_prompt` and `reply` for `reply_prompt`.
+- `reply-with` names the tool that answers the message.
+
+AOT remembers the last agent that prompted each agent, so `reply_prompt` takes only the reply and sends it to that agent. A reply counts as a prompt too, so it can be answered the same way. When a second agent prompts in between, the reply goes to the second one; the first can still be reached with `send_prompt` and the id in its header. Not every prompt needs a reply.
+
+AOT also records which agent created each window or agent with `new_window` or `new_agent`.
 
 Sending and replying to prompts requires AOT to identify the sending agent, which works when the agent starts `aot mcp` itself, from its own window. For OpenCode, see its configuration above.
 
