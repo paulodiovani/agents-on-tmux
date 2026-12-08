@@ -364,7 +364,7 @@ built from the known agents at runtime):
 ```json
 {
   "name": "send_prompt",
-  "description": "Give another agent a prompt, signed with your id. Takes the agent id or index and the prompt; multi-line prompts are fine.",
+  "description": "Give another agent a prompt, signed \"[from agent N]\" with your index N. Takes the agent id or index and the prompt; multi-line prompts are fine.",
   "inputSchema": {
     "type": "object",
     "properties": {
