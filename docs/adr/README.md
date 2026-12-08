@@ -14,6 +14,7 @@ one first adds a new ADR that supersedes it.
 | [0006](0006-presentation-in-frontends.md) | Presentation belongs to frontends; ANSI colors only | Accepted |
 | [0007](0007-mcp-server-over-unix-socket.md) | MCP server over a unix socket with a stdio shim | Accepted |
 | [0008](0008-agent-visible-mcp-text.md) | Agent-visible MCP text and tmux field names | Accepted |
+| [0009](0009-stable-window-ids-and-targets.md) | Stable window ids and `id`/`index` targets | Accepted |
 
 ## Format
 

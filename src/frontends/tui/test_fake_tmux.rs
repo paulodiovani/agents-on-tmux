@@ -52,8 +52,10 @@ impl FakeTmux {
             .returning(move |name, _dir, _command, _detached| {
                 record(&calls, "create_window".to_string());
                 let mut windows = windows.lock().unwrap();
+                let index = windows.iter().map(|w| w.index).max().unwrap_or(0) + 1;
                 let window = Window {
-                    id: windows.iter().map(|w| w.id).max().unwrap_or(0) + 1,
+                    id: format!("@{}", index + 10),
+                    index,
                     name: name.unwrap_or_default().to_string(),
                     pane_pid: 12345,
                     running_command: String::new(),

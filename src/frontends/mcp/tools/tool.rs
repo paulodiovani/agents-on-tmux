@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
-use crate::backends::tmux::{Tmux, Window};
+use crate::backends::tmux::{Tmux, Window, is_window_id};
 use crate::backends::{agents, shell};
 
 /// An MCP tool exposed to agents through the AOT MCP server.
@@ -68,25 +68,148 @@ impl ToolOutput {
     }
 }
 
-/// Reads the required window `index` argument (an integer, or a numeric string).
-pub fn index_argument(arguments: &Value) -> Result<u32, ToolOutput> {
-    let value = arguments.get("index").ok_or_else(|| {
-        ToolOutput::error(
-            "Missing required argument: index (the integer index of a window or agent)",
-        )
-    })?;
-    let index = match value {
-        Value::Number(number) => number.as_u64(),
-        Value::String(text) => text.trim().parse::<u64>().ok(),
-        _ => None,
+/// Kind of window a tool targets, which names it in argument descriptions and errors.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TargetKind {
+    Window,
+    Agent,
+}
+
+impl TargetKind {
+    fn noun(self) -> &'static str {
+        match self {
+            TargetKind::Window => "window",
+            TargetKind::Agent => "agent",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            TargetKind::Window => "Window",
+            TargetKind::Agent => "Agent",
+        }
+    }
+
+    fn list_tool(self) -> &'static str {
+        match self {
+            TargetKind::Window => "list_windows",
+            TargetKind::Agent => "list_agents",
+        }
+    }
+}
+
+/// JSON Schema of a tool that targets one window or agent: the `id` and `index`
+/// target arguments, at least one of them required, plus the tool's own `properties`.
+pub fn target_schema(kind: TargetKind, properties: Value, required: &[&str]) -> Value {
+    let title = kind.title();
+    let mut all = Map::new();
+    all.insert(
+        "id".into(),
+        json!({
+            "type": "string",
+            "pattern": "^@[0-9]+$",
+            "description": format!("{title} id, e.g. @9; give id, index or both"),
+        }),
+    );
+    all.insert(
+        "index".into(),
+        json!({
+            "type": "integer",
+            "minimum": 0,
+            "description": format!("{title} index; give id, index or both"),
+        }),
+    );
+    if let Value::Object(properties) = properties {
+        all.extend(properties);
+    }
+    let mut schema = Map::new();
+    schema.insert("type".into(), json!("object"));
+    schema.insert("properties".into(), Value::Object(all));
+    if !required.is_empty() {
+        schema.insert("required".into(), json!(required));
+    }
+    schema.insert(
+        "anyOf".into(),
+        json!([{ "required": ["id"] }, { "required": ["index"] }]),
+    );
+    schema.insert("additionalProperties".into(), json!(false));
+    Value::Object(schema)
+}
+
+/// Reads the optional `id` target argument, a window id such as `"@9"`.
+fn id_argument(arguments: &Value, kind: TargetKind) -> Result<Option<String>, ToolOutput> {
+    match arguments.get("id") {
+        None => Ok(None),
+        Some(Value::String(id)) if is_window_id(id) => Ok(Some(id.clone())),
+        Some(_) => Err(ToolOutput::error(format!(
+            "{} ids start with @, e.g. @33",
+            kind.title()
+        ))),
+    }
+}
+
+/// Reads the optional `index` target argument, a JSON integer.
+fn index_argument(arguments: &Value, kind: TargetKind) -> Result<Option<u32>, ToolOutput> {
+    let Some(value) = arguments.get("index") else {
+        return Ok(None);
     };
-    index
+    value
+        .as_u64()
         .and_then(|index| u32::try_from(index).ok())
-        .ok_or_else(|| {
-            ToolOutput::error(format!(
-                "Invalid index {value}: pass an integer index (e.g. 3)"
-            ))
-        })
+        .map(Some)
+        .ok_or_else(|| ToolOutput::error(format!("{} index is an integer, e.g. 3", kind.title())))
+}
+
+/// Resolves the window a tool targets from its `id` and `index` arguments,
+/// looked up right before the tool acts on it. When both are given they must
+/// name the same window.
+pub fn target_window(
+    tmux: &dyn Tmux,
+    arguments: &Value,
+    kind: TargetKind,
+) -> Result<Window, ToolOutput> {
+    let id = id_argument(arguments, kind)?;
+    let index = index_argument(arguments, kind)?;
+    let noun = kind.noun();
+    let id = match (id, index) {
+        (None, None) => return Err(ToolOutput::error(format!("Give the {noun} id or index"))),
+        (None, Some(index)) => {
+            return list_windows(tmux)?
+                .into_iter()
+                .find(|window| window.index == index)
+                .ok_or_else(|| ToolOutput::error(format!("No {noun} with index {index}")));
+        }
+        (Some(id), _) => id,
+    };
+
+    let windows = list_windows(tmux)?;
+    let at_index = |index: u32| windows.iter().find(|window| window.index == index);
+
+    let window = windows
+        .iter()
+        .find(|window| window.id == id)
+        .ok_or_else(|| ToolOutput::error(format!("No {noun} with id {id}")))?;
+    match index {
+        Some(index) if index != window.index => {
+            let list = kind.list_tool();
+            Err(ToolOutput::error(match at_index(index) {
+                Some(other) => format!(
+                    "Index {index} is {noun} {}, not {id}; call {list} to check the target",
+                    other.id
+                ),
+                None => format!(
+                    "No {noun} with index {index}; {id} has index {}, call {list} to check the target",
+                    window.index
+                ),
+            }))
+        }
+        _ => Ok(window.clone()),
+    }
+}
+
+fn list_windows(tmux: &dyn Tmux) -> Result<Vec<Window>, ToolOutput> {
+    tmux.list_windows()
+        .map_err(|error| ToolOutput::error(format!("Failed to list windows: {error}")))
 }
 
 /// Reads a required, non-blank string argument.
@@ -159,70 +282,59 @@ pub fn dir_argument(arguments: &Value, default_dir: &Path) -> Result<String, Too
     Ok(dir.to_string_lossy().into_owned())
 }
 
-/// Finds the window with the given index in the AOT session.
-pub fn find_window(tmux: &dyn Tmux, index: u32) -> Result<Window, ToolOutput> {
-    let windows = tmux
-        .list_windows()
-        .map_err(|error| ToolOutput::error(format!("Failed to list windows: {error}")))?;
-    windows
-        .into_iter()
-        .find(|window| window.id == index)
-        .ok_or_else(|| {
-            ToolOutput::error(format!(
-                "No window or agent with index {index}; indexes may have changed"
-            ))
-        })
-}
-
 /// Finds the window of the agent issuing the call, from its tmux pane.
 pub fn caller_window(tmux: &dyn Tmux, context: &CallContext) -> Result<Window, ToolOutput> {
     let pane = context.pane.as_deref().ok_or_else(|| {
         ToolOutput::error("You are not running inside AOT, so your own window is unknown")
     })?;
-    let index = tmux.window_for_pane(pane).map_err(|error| {
+    let id = tmux.window_for_pane(pane).map_err(|error| {
         ToolOutput::error(format!("Failed to identify your own window: {error}"))
     })?;
-    find_window(tmux, index)
+    list_windows(tmux)?
+        .into_iter()
+        .find(|window| window.id == id)
+        .ok_or_else(|| ToolOutput::error(format!("Failed to identify your own window {id}")))
 }
 
-/// Resolves and validates the `index` target of a send tool: the window must
-/// exist, be an agent window exactly when `agent` is set, and not be the caller's own.
+/// Resolves and validates the target of a send tool: the window must exist,
+/// be an agent window exactly when `kind` is `Agent`, and not be the caller's own.
 pub fn send_target(
     tmux: &dyn Tmux,
     arguments: &Value,
     context: &CallContext,
-    agent: bool,
+    kind: TargetKind,
 ) -> Result<Window, ToolOutput> {
-    let index = index_argument(arguments)?;
-    let window = find_window(tmux, index)?;
-    match (agent, agents::is_agent(&window.running_command)) {
-        (true, None) => {
+    let window = target_window(tmux, arguments, kind)?;
+    let id = &window.id;
+    match (kind, agents::is_agent(&window.running_command)) {
+        (TargetKind::Agent, None) => {
             return Err(ToolOutput::error(format!(
-                "Index {index} is not an agent; only agents accept prompts"
+                "Window {id} is not an agent; only agents accept prompts"
             )));
         }
-        (false, Some(found)) => {
+        (TargetKind::Window, Some(found)) => {
             return Err(ToolOutput::error(format!(
-                "Index {index} is an agent ({}); commands only run in non-agent windows",
+                "Window {id} is an agent ({}); commands only run in non-agent windows",
                 found.name()
             )));
         }
-        (false, None) if !shell::is_shell(&window.running_command) => {
+        (TargetKind::Window, None) if !shell::is_shell(&window.running_command) => {
             return Err(ToolOutput::error(format!(
-                "Index {index} runs {}; commands only run in windows running a shell",
+                "Window {id} runs {}; commands only run in windows running a shell",
                 window.running_command
             )));
         }
 
         _ => {}
     }
-    let own_index = context
+    let own_id = context
         .pane
         .as_deref()
         .and_then(|pane| tmux.window_for_pane(pane).ok());
-    if own_index == Some(index) {
+    if own_id.as_deref() == Some(id.as_str()) {
         return Err(ToolOutput::error(format!(
-            "Index {index} is yourself; choose another target"
+            "{} {id} is yourself; choose another target",
+            kind.title()
         )));
     }
     Ok(window)
@@ -234,12 +346,14 @@ pub(super) mod tests {
     use crate::backends::tmux::{MockTmux, TmuxError};
     use serde_json::json;
 
-    /// Builds an inactive window running `command` in `cwd`.
-    pub fn window(id: u32, name: &str, command: &str, cwd: &str) -> Window {
+    /// Builds an inactive window at `index` running `command` in `cwd`; its id is
+    /// `@` followed by `index + 10`, so ids and indexes never coincide.
+    pub fn window(index: u32, name: &str, command: &str, cwd: &str) -> Window {
         Window {
-            id,
+            id: format!("@{}", index + 10),
+            index,
             name: name.into(),
-            pane_pid: 1000 + id,
+            pane_pid: 1000 + index,
             running_command: command.into(),
             current_dir: cwd.into(),
             is_active: false,
@@ -272,63 +386,191 @@ pub(super) mod tests {
         assert!(!output.is_error);
     }
 
-    #[test]
-    fn test_index_argument_accepts_integer_and_numeric_string() {
-        assert_eq!(index_argument(&json!({ "index": 3 })), Ok(3));
-        assert_eq!(index_argument(&json!({ "index": " 7 " })), Ok(7));
+    fn windows_tmux(windows: Vec<Window>) -> MockTmux {
+        let mut tmux = MockTmux::new();
+        tmux.expect_list_windows()
+            .returning(move || Ok(windows.clone()));
+        tmux
+    }
+
+    fn target(arguments: Value, kind: TargetKind) -> Result<Window, ToolOutput> {
+        let tmux = windows_tmux(vec![window(1, "a", "zsh", "/"), window(3, "b", "zsh", "/")]);
+        target_window(&tmux, &arguments, kind)
     }
 
     #[test]
-    fn test_index_argument_missing() {
-        let error = index_argument(&json!({})).unwrap_err();
-        assert!(error.is_error);
-        assert!(error.text.starts_with("Missing required argument: index"));
+    fn test_target_window_by_id_or_index() {
+        assert_eq!(
+            target(json!({ "id": "@13" }), TargetKind::Window)
+                .unwrap()
+                .name,
+            "b"
+        );
+        assert_eq!(
+            target(json!({ "index": 3 }), TargetKind::Window)
+                .unwrap()
+                .name,
+            "b"
+        );
+        assert_eq!(
+            target(json!({ "id": "@13", "index": 3 }), TargetKind::Window)
+                .unwrap()
+                .name,
+            "b"
+        );
     }
 
     #[test]
-    fn test_index_argument_rejects_invalid_values() {
-        for value in [
+    fn test_target_window_by_id_after_renumber() {
+        let mut moved = window(3, "b", "zsh", "/");
+        moved.index = 2;
+        let tmux = windows_tmux(vec![window(1, "a", "zsh", "/"), moved]);
+
+        let found = target_window(&tmux, &json!({ "id": "@13" }), TargetKind::Agent).unwrap();
+        assert_eq!((found.name.as_str(), found.index), ("b", 2));
+    }
+
+    #[test]
+    fn test_target_window_needs_id_or_index() {
+        assert_eq!(
+            target(json!({}), TargetKind::Agent).unwrap_err().text,
+            "Give the agent id or index"
+        );
+        assert_eq!(
+            target(json!({}), TargetKind::Window).unwrap_err().text,
+            "Give the window id or index"
+        );
+    }
+
+    #[test]
+    fn test_target_window_refuses_ids_without_at() {
+        for id in [
+            json!(33),
+            json!("33"),
+            json!("@"),
+            json!("@3x"),
+            json!(null),
+        ] {
+            let error = target(json!({ "id": id }), TargetKind::Window).unwrap_err();
+            assert!(error.is_error);
+            assert_eq!(error.text, "Window ids start with @, e.g. @33");
+        }
+        assert_eq!(
+            target(json!({ "id": 33 }), TargetKind::Agent)
+                .unwrap_err()
+                .text,
+            "Agent ids start with @, e.g. @33"
+        );
+    }
+
+    #[test]
+    fn test_target_window_refuses_non_integer_indexes() {
+        for index in [
+            json!("3"),
             json!("@3"),
-            json!("shell"),
             json!(-1),
             json!(1.5),
             json!(null),
             json!(u64::MAX),
         ] {
-            let error = index_argument(&json!({ "index": value })).unwrap_err();
+            let error = target(json!({ "index": index }), TargetKind::Window).unwrap_err();
             assert!(error.is_error);
-            assert!(error.text.starts_with("Invalid index"), "{}", error.text);
+            assert_eq!(error.text, "Window index is an integer, e.g. 3");
         }
+        assert_eq!(
+            target(json!({ "index": "3" }), TargetKind::Agent)
+                .unwrap_err()
+                .text,
+            "Agent index is an integer, e.g. 3"
+        );
     }
 
     #[test]
-    fn test_find_window_returns_matching_window() {
-        let mut tmux = MockTmux::new();
-        tmux.expect_list_windows()
-            .return_once(|| Ok(vec![window(1, "a", "zsh", "/"), window(3, "b", "zsh", "/")]));
-
-        assert_eq!(find_window(&tmux, 3).unwrap().name, "b");
+    fn test_target_window_unknown_id_never_falls_back_to_index() {
+        assert_eq!(
+            target(json!({ "id": "@9" }), TargetKind::Agent)
+                .unwrap_err()
+                .text,
+            "No agent with id @9"
+        );
+        assert_eq!(
+            target(json!({ "id": "@3", "index": 3 }), TargetKind::Window)
+                .unwrap_err()
+                .text,
+            "No window with id @3"
+        );
     }
 
     #[test]
-    fn test_find_window_unknown_index() {
-        let mut tmux = MockTmux::new();
-        tmux.expect_list_windows()
-            .return_once(|| Ok(vec![window(1, "a", "zsh", "/")]));
-
-        let error = find_window(&tmux, 9).unwrap_err();
-        assert!(error.is_error);
-        assert!(error.text.starts_with("No window or agent with index 9"));
+    fn test_target_window_unknown_index() {
+        assert_eq!(
+            target(json!({ "index": 9 }), TargetKind::Window)
+                .unwrap_err()
+                .text,
+            "No window with index 9"
+        );
     }
 
     #[test]
-    fn test_find_window_tmux_failure() {
+    fn test_target_window_refuses_id_and_index_of_different_windows() {
+        assert_eq!(
+            target(json!({ "id": "@13", "index": 1 }), TargetKind::Agent)
+                .unwrap_err()
+                .text,
+            "Index 1 is agent @11, not @13; call list_agents to check the target"
+        );
+        assert_eq!(
+            target(json!({ "id": "@13", "index": 5 }), TargetKind::Window)
+                .unwrap_err()
+                .text,
+            "No window with index 5; @13 has index 3, call list_windows to check the target"
+        );
+    }
+
+    #[test]
+    fn test_target_window_tmux_failure() {
         let mut tmux = MockTmux::new();
         tmux.expect_list_windows()
             .return_once(|| Err(TmuxError::WindowNotFound));
 
-        let error = find_window(&tmux, 1).unwrap_err();
+        let error = target_window(&tmux, &json!({ "index": 1 }), TargetKind::Window).unwrap_err();
         assert_eq!(error.text, "Failed to list windows: Window not found");
+    }
+
+    #[test]
+    fn test_target_schema_takes_id_or_index() {
+        let schema = target_schema(
+            TargetKind::Agent,
+            json!({ "prompt": { "type": "string" } }),
+            &["prompt"],
+        );
+        assert_eq!(schema["properties"]["id"]["pattern"], "^@[0-9]+$");
+        assert_eq!(
+            schema["properties"]["id"]["description"],
+            "Agent id, e.g. @9; give id, index or both"
+        );
+        assert_eq!(schema["properties"]["index"]["type"], "integer");
+        assert_eq!(
+            schema["properties"]["index"]["description"],
+            "Agent index; give id, index or both"
+        );
+        assert_eq!(schema["properties"]["prompt"]["type"], "string");
+        assert_eq!(schema["required"], json!(["prompt"]));
+        assert_eq!(
+            schema["anyOf"],
+            json!([{ "required": ["id"] }, { "required": ["index"] }])
+        );
+        assert_eq!(schema["additionalProperties"], false);
+    }
+
+    #[test]
+    fn test_target_schema_without_required_arguments() {
+        let schema = target_schema(TargetKind::Window, json!({}), &[]);
+        assert!(schema.get("required").is_none());
+        assert_eq!(
+            schema["properties"]["id"]["description"],
+            "Window id, e.g. @9; give id, index or both"
+        );
     }
 
     #[test]
@@ -379,11 +621,11 @@ pub(super) mod tests {
         let mut tmux = MockTmux::new();
         tmux.expect_window_for_pane()
             .with(mockall::predicate::eq("%3"))
-            .return_once(|_| Ok(2));
+            .return_once(|_| Ok("@12".into()));
         tmux.expect_list_windows()
             .return_once(|| Ok(vec![window(2, "me", "claude", "/")]));
 
-        assert_eq!(caller_window(&tmux, &caller_context()).unwrap().id, 2);
+        assert_eq!(caller_window(&tmux, &caller_context()).unwrap().index, 2);
     }
 
     #[test]
@@ -406,12 +648,21 @@ pub(super) mod tests {
         );
     }
 
-    fn send_tmux(windows: Vec<Window>, own_index: Option<u32>) -> MockTmux {
-        let mut tmux = MockTmux::new();
-        tmux.expect_list_windows()
-            .returning(move || Ok(windows.clone()));
+    #[test]
+    fn test_caller_window_gone() {
+        let mut tmux = windows_tmux(vec![window(1, "a", "zsh", "/")]);
         tmux.expect_window_for_pane()
-            .returning(move |_| own_index.ok_or(TmuxError::WindowNotFound));
+            .return_once(|_| Ok("@99".into()));
+
+        let error = caller_window(&tmux, &caller_context()).unwrap_err();
+        assert_eq!(error.text, "Failed to identify your own window @99");
+    }
+
+    fn send_tmux(windows: Vec<Window>, own_id: Option<&str>) -> MockTmux {
+        let mut tmux = windows_tmux(windows);
+        let own_id = own_id.map(str::to_string);
+        tmux.expect_window_for_pane()
+            .returning(move |_| own_id.clone().ok_or(TmuxError::WindowNotFound));
         tmux
     }
 
@@ -425,18 +676,18 @@ pub(super) mod tests {
 
     #[test]
     fn test_send_target_accepts_matching_kind() {
-        let tmux = send_tmux(shell_and_agent(), Some(5));
+        let tmux = send_tmux(shell_and_agent(), Some("@15"));
         let context = caller_context();
         assert_eq!(
-            send_target(&tmux, &json!({ "index": 1 }), &context, false)
+            send_target(&tmux, &json!({ "index": 1 }), &context, TargetKind::Window)
                 .unwrap()
                 .id,
-            1
+            "@11"
         );
         assert_eq!(
-            send_target(&tmux, &json!({ "index": 2 }), &context, true)
+            send_target(&tmux, &json!({ "id": "@12" }), &context, TargetKind::Agent)
                 .unwrap()
-                .id,
+                .index,
             2
         );
     }
@@ -446,56 +697,70 @@ pub(super) mod tests {
         let tmux = send_tmux(shell_and_agent(), None);
         let context = CallContext::default();
 
-        let error = send_target(&tmux, &json!({ "index": 1 }), &context, true).unwrap_err();
-        assert!(
-            error
-                .text
-                .starts_with("Index 1 is not an agent; only agents accept prompts")
-        );
-
-        let error = send_target(&tmux, &json!({ "index": 2 }), &context, false).unwrap_err();
-        assert!(
-            error.text.starts_with(
-                "Index 2 is an agent (Claude); commands only run in non-agent windows"
-            )
-        );
-
-        let error = send_target(&tmux, &json!({ "index": 3 }), &context, false).unwrap_err();
+        let error =
+            send_target(&tmux, &json!({ "index": 1 }), &context, TargetKind::Agent).unwrap_err();
         assert_eq!(
             error.text,
-            "Index 3 runs vim; commands only run in windows running a shell"
+            "Window @11 is not an agent; only agents accept prompts"
+        );
+
+        let error =
+            send_target(&tmux, &json!({ "index": 2 }), &context, TargetKind::Window).unwrap_err();
+        assert_eq!(
+            error.text,
+            "Window @12 is an agent (Claude); commands only run in non-agent windows"
+        );
+
+        let error =
+            send_target(&tmux, &json!({ "index": 3 }), &context, TargetKind::Window).unwrap_err();
+        assert_eq!(
+            error.text,
+            "Window @13 runs vim; commands only run in windows running a shell"
         );
     }
 
     #[test]
     fn test_send_target_rejects_own_window() {
-        let tmux = send_tmux(shell_and_agent(), Some(2));
-        let error =
-            send_target(&tmux, &json!({ "index": 2 }), &caller_context(), true).unwrap_err();
-        assert_eq!(error.text, "Index 2 is yourself; choose another target");
+        let tmux = send_tmux(shell_and_agent(), Some("@12"));
+        let error = send_target(
+            &tmux,
+            &json!({ "index": 2 }),
+            &caller_context(),
+            TargetKind::Agent,
+        )
+        .unwrap_err();
+        assert_eq!(error.text, "Agent @12 is yourself; choose another target");
     }
 
     #[test]
     fn test_send_target_allows_unknown_caller() {
         let tmux = send_tmux(shell_and_agent(), None);
-        assert!(send_target(&tmux, &json!({ "index": 2 }), &caller_context(), true).is_ok());
+        assert!(
+            send_target(
+                &tmux,
+                &json!({ "index": 2 }),
+                &caller_context(),
+                TargetKind::Agent
+            )
+            .is_ok()
+        );
     }
 
     #[test]
-    fn test_send_target_propagates_index_and_lookup_errors() {
+    fn test_send_target_propagates_target_errors() {
         let tmux = send_tmux(shell_and_agent(), None);
         let context = CallContext::default();
-        assert!(
-            send_target(&tmux, &json!({}), &context, false)
+        assert_eq!(
+            send_target(&tmux, &json!({}), &context, TargetKind::Window)
                 .unwrap_err()
-                .text
-                .starts_with("Missing")
+                .text,
+            "Give the window id or index"
         );
-        assert!(
-            send_target(&tmux, &json!({ "index": 9 }), &context, false)
+        assert_eq!(
+            send_target(&tmux, &json!({ "index": 9 }), &context, TargetKind::Window)
                 .unwrap_err()
-                .text
-                .starts_with("No window")
+                .text,
+            "No window with index 9"
         );
     }
 

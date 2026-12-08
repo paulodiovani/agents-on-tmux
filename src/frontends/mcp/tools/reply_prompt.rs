@@ -91,19 +91,23 @@ mod tests {
                 window(5, "asker", "codex", "/"),
             ])
         });
-        tmux.expect_window_for_pane().returning(|_| Ok(2));
+        tmux.expect_window_for_pane()
+            .returning(|_| Ok("@12".into()));
         tmux.expect_paste_buffer()
-            .withf(|index, text| *index == 5 && text == "[from agent 2] hello")
+            .withf(|id, text| id == "@15" && text == "[from agent 2] hello")
             .times(1)
             .return_once(|_, _| Ok(()));
         tmux.expect_send_keys()
-            .with(eq(5), eq(""), eq(true))
+            .with(eq("@15"), eq(""), eq(true))
             .times(1)
             .return_once(|_, _, _| Ok(()));
 
         let output = tool(tmux).call(&json!({ "index": 5, "prompt": "hello" }), &caller());
 
-        assert_eq!(output, ToolOutput::text("Sent reply to agent 5 as agent 2"));
+        assert_eq!(
+            output,
+            ToolOutput::text("Sent reply to agent @15 as agent 2")
+        );
     }
 
     #[test]

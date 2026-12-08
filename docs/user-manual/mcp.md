@@ -103,12 +103,17 @@ Configure a local (stdio) MCP server named `aot` that runs `aot` with the single
 
 A **window** is a terminal in the AOT session running a shell or a command; an **agent** is a window running an AI coding agent.
 
-Windows and agents are addressed by their **index**, the number shown in the TUI. Indexes can change when windows are moved.
+Windows and agents have two references, and every tool that targets one takes either or both:
+
+- **id**: `@` followed by a number (e.g. `@9`). It stays the same for as long as the window is open.
+- **index**: the number shown in the TUI (e.g. `3`). It can change when windows are moved or renumbered.
+
+The two forms never overlap: "window 3" means index 3, and "window @3" means id `@3`. Ids are always given with their `@` and indexes as plain integers. When both are given, they must point to the same window, otherwise the call is refused.
 
 | Tool             | Description                                                                              |
 | ---------------- | ---------------------------------------------------------------------------------------- |
-| `list_windows`   | List windows running a shell or a command: index, name, command, current_dir, active     |
-| `list_agents`    | List agents: index, name, agent, command, current_dir, active                            |
+| `list_windows`   | List windows running a shell or a command: id, index, name, command, current_dir, active |
+| `list_agents`    | List agents: id, index, name, agent, command, current_dir, active                        |
 | `read_window`    | Read the latest output of a window (default 50 lines, max 2000)                          |
 | `read_agent`     | Read the latest output of an agent                                                       |
 | `new_window`     | Open a new window running a shell or a given command, with optional name and directory   |
@@ -126,6 +131,7 @@ Notes:
 - `new_agent` reports an error when the agent exits right after starting (for example, when it is not installed).
 - `send_command` passes each argument as-is; shell syntax such as pipes or redirection is not interpreted.
 - Agents cannot send commands or prompts to their own window.
+- `new_window`, `new_agent`, `rename_window` and `rename_agent` return the window's id and index.
 
 ### Prompts between agents
 

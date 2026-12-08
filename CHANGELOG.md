@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Smaller release binary: release builds use link-time optimization, a single codegen unit and stripped symbols
 - Rust 1.95 is the minimum supported version
 - CI lints tests too, checks the minimum Rust version, audits dependencies, fails below 93% line coverage, and pins actions to commit SHAs
+- Windows are tracked by their stable tmux id, so moving or renumbering windows no longer confuses AOT
 
 ### Fixed
 - Windows created from the TUI were named `agent-N`; tmux now names them after the running command

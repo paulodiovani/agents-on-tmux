@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::tool::{CallContext, Tool, ToolOutput, command_argument, send_target};
+use super::tool::{
+    CallContext, TargetKind, Tool, ToolOutput, command_argument, send_target, target_schema,
+};
 use crate::backends::shell;
 use crate::backends::tmux::Tmux;
 
@@ -24,28 +26,22 @@ impl Tool for SendCommand {
     }
 
     fn description(&self) -> &'static str {
-        "Run a command in a window running a shell. Takes the window index and the command as an array: the program followed by its arguments, e.g. [\"cargo\", \"test\"]; each element is passed as one argument. Returns once the command is sent."
+        "Run a command in a window running a shell. Takes the window id or index and the command as an array: the program followed by its arguments, e.g. [\"cargo\", \"test\"]; each element is passed as one argument. Returns once the command is sent."
     }
 
     fn input_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "index": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "description": "Window index",
-                },
+        target_schema(
+            TargetKind::Window,
+            json!({
                 "command": {
                     "type": "array",
                     "items": { "type": "string" },
                     "minItems": 1,
                     "description": "Program followed by its arguments, e.g. [\"ls\", \"-la\"]",
                 },
-            },
-            "required": ["index", "command"],
-            "additionalProperties": false,
-        })
+            }),
+            &["command"],
+        )
     }
 
     fn call(&self, arguments: &Value, context: &CallContext) -> ToolOutput {
@@ -54,12 +50,12 @@ impl Tool for SendCommand {
             Err(error) => return error,
         };
 
-        let window = match send_target(self.tmux.as_ref(), arguments, context, false) {
+        let window = match send_target(self.tmux.as_ref(), arguments, context, TargetKind::Window) {
             Ok(window) => window,
             Err(error) => return error,
         };
 
-        match self.tmux.send_keys(window.id, &command, true) {
+        match self.tmux.send_keys(&window.id, &command, true) {
             Ok(()) => ToolOutput::text(format!("Sent command to window {}", window.id)),
             Err(error) => ToolOutput::error(format!(
                 "Failed to send command to window {}: {error}",
@@ -86,7 +82,7 @@ mod tests {
         let mut tmux = MockTmux::new();
         tmux.expect_list_windows()
             .returning(move || Ok(windows.clone()));
-        tmux.expect_window_for_pane().returning(|_| Ok(9));
+        tmux.expect_window_for_pane().returning(|_| Ok("@9".into()));
         tmux
     }
 
@@ -100,7 +96,7 @@ mod tests {
     fn test_types_command_and_presses_enter() {
         let mut tmux = tmux_with(vec![window(3, "shell", "zsh", "/")]);
         tmux.expect_send_keys()
-            .with(eq(3), eq("cargo test --lib"), eq(true))
+            .with(eq("@13"), eq("cargo test --lib"), eq(true))
             .times(1)
             .return_once(|_, _, _| Ok(()));
 
@@ -109,7 +105,21 @@ mod tests {
             &caller(),
         );
 
-        assert_eq!(output, ToolOutput::text("Sent command to window 3"));
+        assert_eq!(output, ToolOutput::text("Sent command to window @13"));
+    }
+
+    #[test]
+    fn test_targets_window_by_id() {
+        let mut tmux = tmux_with(vec![window(3, "shell", "zsh", "/")]);
+        tmux.expect_send_keys()
+            .with(eq("@13"), eq("ls"), eq(true))
+            .times(1)
+            .return_once(|_, _, _| Ok(()));
+
+        let output = SendCommand::new(Arc::new(tmux))
+            .call(&json!({ "id": "@13", "command": ["ls"] }), &caller());
+
+        assert!(!output.is_error);
     }
 
     #[test]
@@ -137,7 +147,7 @@ mod tests {
         assert!(output.is_error);
         assert_eq!(
             output.text,
-            "Index 3 runs vim; commands only run in windows running a shell"
+            "Window @13 runs vim; commands only run in windows running a shell"
         );
     }
 
@@ -190,7 +200,7 @@ mod tests {
 
         assert_eq!(
             output.text,
-            "Failed to send command to window 3: Window not found"
+            "Failed to send command to window @13: Window not found"
         );
     }
 
@@ -199,8 +209,8 @@ mod tests {
         let tool = SendCommand::new(Arc::new(MockTmux::new()));
         assert_eq!(tool.name(), "send_command");
         assert!(!tool.read_only());
-        assert!(tool.description().contains("index"));
-        assert_eq!(tool.input_schema()["required"], json!(["index", "command"]));
+        assert!(tool.description().contains("window id or index"));
+        assert_eq!(tool.input_schema()["required"], json!(["command"]));
         assert_eq!(
             tool.input_schema()["properties"]["command"]["type"],
             "array"

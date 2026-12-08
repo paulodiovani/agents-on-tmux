@@ -28,7 +28,7 @@ impl Tool for ListAgents {
     }
 
     fn description(&self) -> &'static str {
-        "List agents: windows running an AI coding agent. Returns {\"agents\": [{\"index\", \"name\", \"agent\", \"command\", \"current_dir\", \"active\"}]}."
+        "List agents: windows running an AI coding agent. Returns {\"agents\": [{\"id\", \"index\", \"name\", \"agent\", \"command\", \"current_dir\", \"active\"}]}."
     }
 
     fn input_schema(&self) -> Value {
@@ -46,7 +46,8 @@ impl Tool for ListAgents {
             .filter_map(|window| {
                 let agent = agents::is_agent(&window.running_command)?;
                 Some(json!({
-                    "index": window.id,
+                    "id": window.id,
+                    "index": window.index,
                     "name": window.name,
                     "agent": agent.name(),
                     "command": window.running_command,
@@ -91,8 +92,8 @@ mod tests {
 
         assert!(!output.is_error);
         let expected = json!({ "agents": [
-            { "index": 2, "name": "reviewer", "agent": "Claude", "command": "claude", "current_dir": "/home/u/project", "active": true },
-            { "index": 3, "name": "codex", "agent": "Codex", "command": "codex", "current_dir": "/home/u/other", "active": false },
+            { "id": "@12", "index": 2, "name": "reviewer", "agent": "Claude", "command": "claude", "current_dir": "/home/u/project", "active": true },
+            { "id": "@13", "index": 3, "name": "codex", "agent": "Codex", "command": "codex", "current_dir": "/home/u/other", "active": false },
         ] });
         assert_eq!(output.structured, Some(expected.clone()));
         assert_eq!(output.text, expected.to_string());

@@ -18,7 +18,7 @@ pub struct App {
     pub(super) active_tab: Tab,
     pub(super) agents_selected: usize,
     pub(super) event_rx: Option<mpsc::Receiver<TmuxEvent>>,
-    pub(super) last_focused_id: Option<u32>,
+    pub(super) last_focused_id: Option<String>,
     pub(super) list_state: ListState,
     pub(super) nested_driver: Box<dyn Tmux>,
     pub(super) pane_active: bool,
@@ -97,7 +97,7 @@ impl App {
         if selected > 0 {
             self.set_current_selected(selected - 1);
             if let Some(window) = self.current_tab_window() {
-                self.last_focused_id = Some(window.id);
+                self.last_focused_id = Some(window.id.clone());
             }
         }
     }
@@ -109,7 +109,7 @@ impl App {
         if selected + 1 < len {
             self.set_current_selected(selected + 1);
             if let Some(window) = self.current_tab_window() {
-                self.last_focused_id = Some(window.id);
+                self.last_focused_id = Some(window.id.clone());
             }
         }
     }
@@ -117,8 +117,8 @@ impl App {
     /// Focuses the currently selected tmux window.
     pub(super) fn focus_window(&self) {
         if let Some(window) = self.current_tab_window() {
-            logger::debug!("app: focus window @{}", window.id);
-            if let Err(error) = self.nested_driver.select_window(window.id) {
+            logger::debug!("app: focus window {}", window.id);
+            if let Err(error) = self.nested_driver.select_window(&window.id) {
                 logger::error!("app: select window failed: {error}");
             }
             if let Err(error) = self.parent_driver.last_pane() {
@@ -139,7 +139,7 @@ impl App {
                 let indices = self.current_tab_indices();
                 if let Some(pos) = indices
                     .iter()
-                    .position(|&i| self.window_id_at(i) == Some(new_window.id))
+                    .position(|&i| self.window_id_at(i) == Some(new_window.id.as_str()))
                 {
                     self.windows_selected = pos;
                     self.list_state.select(Some(self.windows_selected));
@@ -155,8 +155,8 @@ impl App {
     /// Kills the currently selected tmux window.
     pub fn kill_window(&mut self) {
         if let Some(window) = self.current_tab_window() {
-            logger::debug!("app: kill window @{}", window.id);
-            if let Err(error) = self.nested_driver.kill_window(window.id) {
+            logger::debug!("app: kill window {}", window.id);
+            if let Err(error) = self.nested_driver.kill_window(&window.id) {
                 logger::error!("app: kill window failed: {error}");
             }
             if let Err(error) = self.refresh_windows() {
@@ -171,13 +171,13 @@ impl App {
     /// later through the usual control-mode refresh.
     pub(super) fn rename_window(&self) {
         if let Some(window) = self.current_tab_window() {
-            logger::debug!("app: rename window @{}", window.id);
+            logger::debug!("app: rename window {}", window.id);
             if let Err(error) = self.parent_driver.last_pane() {
                 logger::error!("app: last pane failed: {error}");
             }
             if let Err(error) = self
                 .nested_driver
-                .prompt_rename_window(window.id, &window.name)
+                .prompt_rename_window(&window.id, &window.name)
             {
                 logger::error!("app: rename window failed: {error}");
             }
@@ -220,7 +220,7 @@ impl App {
     pub(super) fn refresh_windows(&mut self) -> anyhow::Result<()> {
         let windows = self.nested_driver.list_windows()?;
 
-        let selected_window_id = self.current_tab_window().map(|w| w.id);
+        let selected_window_id = self.current_tab_window().map(|w| w.id.clone());
         let is_first_refresh = self.windows.is_empty();
 
         let enriched_windows: Vec<Window> = windows
@@ -249,7 +249,7 @@ impl App {
 
         self.windows = enriched_windows;
 
-        if let Some(selected_id) = selected_window_id
+        if let Some(selected_id) = selected_window_id.as_deref()
             && let Some(window) = self.windows.iter().find(|w| w.id == selected_id)
         {
             let new_tab = if is_agent(&window.running_command).is_some() {
@@ -279,11 +279,11 @@ impl App {
                 .windows
                 .iter()
                 .find(|w| w.is_active)
-                .map(|w| (w.id, w.running_command.clone()));
+                .map(|w| (w.id.clone(), w.running_command.clone()));
 
             if let Some((active_id, active_command)) = active_window_info {
-                let current_selected_id = self.current_tab_window().map(|w| w.id);
-                if current_selected_id != Some(active_id) {
+                let current_selected_id = self.current_tab_window().map(|w| w.id.as_str());
+                if current_selected_id != Some(active_id.as_str()) {
                     let target_tab = if is_agent(&active_command).is_some() {
                         Tab::Agents
                     } else {
@@ -293,7 +293,7 @@ impl App {
                     let indices = self.indices_for_tab(target_tab);
                     if let Some(pos) = indices
                         .iter()
-                        .position(|&i| self.window_id_at(i) == Some(active_id))
+                        .position(|&i| self.window_id_at(i) == Some(active_id.as_str()))
                     {
                         self.active_tab = target_tab;
                         self.set_selected_for_tab(target_tab, pos);
@@ -362,8 +362,8 @@ impl App {
     }
 
     /// Returns the id of the window at the given position in the full list.
-    fn window_id_at(&self, index: usize) -> Option<u32> {
-        self.windows.get(index).map(|window| window.id)
+    fn window_id_at(&self, index: usize) -> Option<&str> {
+        self.windows.get(index).map(|window| window.id.as_str())
     }
 
     /// Returns the filtered windows for the current tab.
@@ -672,7 +672,7 @@ mod tests {
 
         assert_eq!(
             nested.recorded().last().unwrap(),
-            "prompt_rename_window 2 agent-2"
+            "prompt_rename_window @12 agent-2"
         );
         let parent_recorded = parent.recorded();
         assert_eq!(parent_recorded.len(), 2);
@@ -719,7 +719,7 @@ mod tests {
     fn test_refresh_windows_removed_windows_cleaned_up() {
         let (mut app, tmux) = test_app();
         assert_eq!(app.windows().len(), 4);
-        let window_id = app.windows()[0].id;
+        let window_id = app.windows()[0].id.clone();
         tmux.windows.lock().unwrap().retain(|w| w.id != window_id);
         app.refresh_windows().unwrap();
         assert_eq!(app.windows().len(), 3);
@@ -757,13 +757,13 @@ mod tests {
 
         app.navigate_down();
         assert_eq!(app.current_selected(), 1);
-        assert_eq!(app.last_focused_id, Some(4));
+        assert_eq!(app.last_focused_id.as_deref(), Some("@14"));
 
         tmux.windows.lock().unwrap()[0].is_active = true;
         app.refresh_windows().unwrap();
         assert_eq!(app.active_tab(), Tab::Windows);
         assert_eq!(app.current_selected(), 0);
-        assert_eq!(app.last_focused_id, Some(1));
+        assert_eq!(app.last_focused_id.as_deref(), Some("@11"));
     }
 
     #[test]
@@ -785,8 +785,8 @@ mod tests {
         assert_eq!(app.active_tab(), Tab::Agents);
         assert_eq!(app.current_tab_len(), 2);
 
-        let selected_id = app.current_tab_window().unwrap().id;
-        assert_eq!(selected_id, 2);
+        let selected_id = app.current_tab_window().unwrap().id.clone();
+        assert_eq!(selected_id, "@12");
 
         tmux.windows.lock().unwrap()[1].running_command = "bash".to_string();
         app.refresh_windows().unwrap();
@@ -940,7 +940,7 @@ mod tests {
 
         app.navigate_down();
         assert_eq!(app.current_selected(), 1);
-        assert_eq!(app.last_focused_id, Some(4));
+        assert_eq!(app.last_focused_id.as_deref(), Some("@14"));
 
         app.set_pane_active(false);
 
@@ -958,32 +958,32 @@ mod tests {
         // Selection should sync back to the active window, not stay at hover position.
         let (mut app, tmux) = test_app();
 
-        // Initial state: Agents tab has 2 windows (id=2 at index 0, id=4 at index 1)
-        // Active window is id=2
+        // Initial state: Agents tab has 2 windows (@12 at index 0, @14 at index 1)
+        // Active window is @12
         assert_eq!(app.current_selected(), 0);
-        assert_eq!(app.windows()[1].id, 2);
+        assert_eq!(app.windows()[1].id, "@12");
         assert!(app.windows()[1].is_active);
 
-        // User navigates down with keyboard to selection 1 (id=4)
+        // User navigates down with keyboard to selection 1 (@14)
         app.navigate_down();
         assert_eq!(app.current_selected(), 1);
-        assert_eq!(app.last_focused_id, Some(4));
+        assert_eq!(app.last_focused_id.as_deref(), Some("@14"));
 
-        // Simulate that the active window is now id=4 (the one we focused)
-        tmux.windows.lock().unwrap()[1].is_active = false; // id=2 is no longer active
-        tmux.windows.lock().unwrap()[3].is_active = true; // id=4 is now active
+        // Simulate that the active window is now @14 (the one we focused)
+        tmux.windows.lock().unwrap()[1].is_active = false; // @12 is no longer active
+        tmux.windows.lock().unwrap()[3].is_active = true; // @14 is now active
 
-        // User hovers back to selection 0 (id=2) with mouse
+        // User hovers back to selection 0 (@12) with mouse
         app.set_current_selected(0);
         assert_eq!(app.current_selected(), 0);
-        assert_eq!(app.last_focused_id, Some(4)); // Still points to id=4
+        assert_eq!(app.last_focused_id.as_deref(), Some("@14")); // Still points to @14
 
         // Pane becomes inactive (mouse moved to main pane)
         app.set_pane_active(false);
 
-        // refresh_windows should sync selection back to active window (id=4, index 1)
+        // refresh_windows should sync selection back to active window (@14, index 1)
         app.refresh_windows().unwrap();
 
-        assert_eq!(app.current_selected(), 1); // Should sync back to active window (id=4)
+        assert_eq!(app.current_selected(), 1); // Should sync back to active window (@14)
     }
 }

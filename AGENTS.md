@@ -14,6 +14,7 @@ supersedes it.
 - [0006](docs/adr/0006-presentation-in-frontends.md) Presentation belongs to frontends; ANSI colors only
 - [0007](docs/adr/0007-mcp-server-over-unix-socket.md) MCP server over a unix socket with a stdio shim
 - [0008](docs/adr/0008-agent-visible-mcp-text.md) Agent-visible MCP text and tmux field names
+- [0009](docs/adr/0009-stable-window-ids-and-targets.md) Stable window ids and `id`/`index` targets
 
 ## Commands
 
@@ -49,7 +50,7 @@ Two top-level modules under `src/`:
   - `TmuxDriver<E: CommandExecutor>` implements `Tmux` with dependency injection
   - `CommandExecutor` trait abstracts tmux command execution (real `ShellCommandExecutor` + mock for tests)
   - `watch_events` streams a session's control-mode events (`TmuxEvent`) from a background thread
-  - `Window` struct represents tmux window state (id, name, running_command, started_at, notification_pending, is_active, current_dir)
+  - `Window` struct represents tmux window state (id `@N`, index, name, running_command, started_at, notification_pending, is_active, current_dir)
   - `KeyBinding` struct represents a tmux key binding (key, command)
   - `TmuxError` enum for error handling
   - `agents.rs` identifies agents by name and command

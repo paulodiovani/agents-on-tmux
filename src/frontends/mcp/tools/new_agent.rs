@@ -76,7 +76,7 @@ impl Tool for NewAgent {
     }
 
     fn description(&self) -> &'static str {
-        "Start an AI coding agent in a new background window. Optional: command (the agent, defaults to your own), args (passed to the agent as-is), name, and dir (absolute or relative to AOT's working directory). Returns {\"index\", \"name\", \"agent\", \"current_dir\"}."
+        "Start an AI coding agent in a new background window. Optional: command (the agent, defaults to your own), args (passed to the agent as-is), name, and dir (absolute or relative to AOT's working directory). Returns {\"id\", \"index\", \"name\", \"agent\", \"current_dir\"}."
     }
 
     fn input_schema(&self) -> Value {
@@ -143,7 +143,8 @@ impl Tool for NewAgent {
             return error;
         }
         ToolOutput::json(json!({
-            "index": window.id,
+            "id": window.id,
+            "index": window.index,
             "name": window.name,
             "agent": agent.name(),
             "current_dir": window.current_dir,
@@ -247,7 +248,7 @@ mod tests {
         assert_eq!(
             output.structured,
             Some(
-                json!({ "index": 6, "name": "claude", "agent": "Claude", "current_dir": temp_dir() })
+                json!({ "id": "@16", "index": 6, "name": "claude", "agent": "Claude", "current_dir": temp_dir() })
             )
         );
     }
@@ -257,7 +258,7 @@ mod tests {
         let mut tmux = MockTmux::new();
         tmux.expect_window_for_pane()
             .with(eq("%2"))
-            .return_once(|_| Ok(1));
+            .return_once(|_| Ok("@11".into()));
         expect_windows(&mut tmux, vec![window(1, "me", "claude", "/"), started()]);
         expect_create(&mut tmux, &["claude", "--resume"]);
 
@@ -269,7 +270,8 @@ mod tests {
     #[test]
     fn test_default_requires_an_agent_caller() {
         let mut tmux = MockTmux::new();
-        tmux.expect_window_for_pane().return_once(|_| Ok(1));
+        tmux.expect_window_for_pane()
+            .return_once(|_| Ok("@11".into()));
         tmux.expect_list_windows()
             .return_once(|| Ok(vec![window(1, "shell", "zsh", "/")]));
 

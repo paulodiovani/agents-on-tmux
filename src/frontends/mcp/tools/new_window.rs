@@ -26,7 +26,7 @@ impl Tool for NewWindow {
     }
 
     fn description(&self) -> &'static str {
-        "Open a window in the background running a shell, or the given command until it exits. Optional: command (program and arguments), name, and dir (absolute or relative to AOT's working directory). Returns {\"index\", \"name\", \"current_dir\"}."
+        "Open a window in the background running a shell, or the given command until it exits. Optional: command (program and arguments), name, and dir (absolute or relative to AOT's working directory). Returns {\"id\", \"index\", \"name\", \"current_dir\"}."
     }
 
     fn input_schema(&self) -> Value {
@@ -73,7 +73,8 @@ impl Tool for NewWindow {
             .create_window(name.as_deref(), Some(&dir), command.as_deref(), true)
         {
             Ok(window) => ToolOutput::json(json!({
-                "index": window.id,
+                "id": window.id,
+                "index": window.index,
                 "name": window.name,
                 "current_dir": window.current_dir,
             })),
@@ -116,7 +117,7 @@ mod tests {
 
         assert_eq!(
             output.structured,
-            Some(json!({ "index": 5, "name": "zsh", "current_dir": dir }))
+            Some(json!({ "id": "@15", "index": 5, "name": "zsh", "current_dir": dir }))
         );
     }
 

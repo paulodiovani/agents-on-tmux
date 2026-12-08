@@ -17,7 +17,7 @@ tmux `renumber-windows on`, closing a window shifts every index after it).
 
 | Task                                                        | Issue | Status   | PR  |
 | ----------------------------------------------------------- | ----- | -------- | --- |
-| 1. Stable window ids and `id` targets                       | #68   | ⬜ To do |     |
+| 1. Stable window ids and `id` targets                       | #68   | 🔍 In review |     |
 | 2. Relations, message header and target-free `reply_prompt` |       | ⬜ To do |     |
 | 3. Kill tools                                               | #92   | ⬜ To do |     |
 | 4. Tool access list                                         | #93   | ⬜ To do |     |
