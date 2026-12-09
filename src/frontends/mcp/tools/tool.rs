@@ -287,13 +287,15 @@ pub fn caller_window(tmux: &dyn Tmux, context: &CallContext) -> Result<Window, T
     let pane = context.pane.as_deref().ok_or_else(|| {
         ToolOutput::error("You are not running inside AOT, so your own window is unknown")
     })?;
+    let not_found = || ToolOutput::error("Your own window could not be found");
     let id = tmux.window_for_pane(pane).map_err(|error| {
-        ToolOutput::error(format!("Failed to identify your own window: {error}"))
+        logger::error!("mcp: finding the window of pane {pane} failed: {error}");
+        not_found()
     })?;
     list_windows(tmux)?
         .into_iter()
         .find(|window| window.id == id)
-        .ok_or_else(|| ToolOutput::error(format!("Failed to identify your own window {id}")))
+        .ok_or_else(not_found)
 }
 
 /// Records the calling agent's window as the parent of `window`, when the
@@ -655,13 +657,11 @@ pub(super) mod tests {
     fn test_caller_window_pane_lookup_failure() {
         let mut tmux = MockTmux::new();
         tmux.expect_window_for_pane()
-            .return_once(|_| Err(TmuxError::WindowNotFound));
+            .return_once(|_| Err(TmuxError::UnexpectedOutput("\n".into())));
 
         let error = caller_window(&tmux, &caller_context()).unwrap_err();
-        assert_eq!(
-            error.text,
-            "Failed to identify your own window: Window not found"
-        );
+        assert!(error.is_error);
+        assert_eq!(error.text, "Your own window could not be found");
     }
 
     #[test]
@@ -671,7 +671,7 @@ pub(super) mod tests {
             .return_once(|_| Ok("@99".into()));
 
         let error = caller_window(&tmux, &caller_context()).unwrap_err();
-        assert_eq!(error.text, "Failed to identify your own window @99");
+        assert_eq!(error.text, "Your own window could not be found");
     }
 
     fn send_tmux(windows: Vec<Window>, own_id: Option<&str>) -> MockTmux {
