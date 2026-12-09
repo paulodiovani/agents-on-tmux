@@ -265,7 +265,7 @@ mod tests {
         expect_windows(&mut tmux, vec![window(1, "me", "claude", "/"), started()]);
         expect_create(&mut tmux, &["claude", "--resume"]);
         tmux.expect_set_window_option()
-            .with(eq("@16"), eq("@aot_parent"), eq("@11"))
+            .with(eq("@16"), eq("@aot_created_by"), eq("@11"))
             .times(1)
             .return_once(|_, _, _| Ok(()));
 

@@ -137,7 +137,7 @@ mod tests {
         tmux.expect_set_window_option()
             .with(
                 mockall::predicate::eq("@15"),
-                mockall::predicate::eq("@aot_parent"),
+                mockall::predicate::eq("@aot_created_by"),
                 mockall::predicate::eq("@12"),
             )
             .times(1)

@@ -63,7 +63,7 @@ impl FakeTmux {
                     is_active: false,
                     notification_pending: false,
                     started_at: None,
-                    aot_parent: None,
+                    aot_created_by: None,
                     aot_prompted_by: None,
                 };
                 windows.push(window.clone());
