@@ -35,6 +35,17 @@ impl MessageType {
             MessageType::Reply => "reply",
         }
     }
+
+    /// Header attributes telling the receiver how to answer a message from `sender_id`.
+    fn reply_hint(self, sender_id: &str) -> String {
+        match self {
+            MessageType::Prompt => "reply-with=\"reply_prompt\"".to_string(),
+            MessageType::Reply => format!(
+                "reply-with=\"send_prompt\" reply-to=\"{}\"",
+                escape_attribute(sender_id)
+            ),
+        }
+    }
 }
 
 /// Agents involved in a delivered message, by window id (`@N`).
@@ -112,7 +123,7 @@ pub fn sender_agent(tmux: &dyn Tmux, context: &CallContext) -> Result<Window, To
 }
 
 /// Submits `prompt` to `target` inside an `<aot-message>` header signed by
-/// `sender`, and records `sender` as the last agent that prompted `target`.
+/// `sender`; a prompt also records `sender` as the last agent that prompted `target`.
 pub fn deliver(
     tmux: &dyn Tmux,
     sender: &Window,
@@ -131,7 +142,9 @@ pub fn deliver(
         .map_err(failed)?;
     thread::sleep(delay);
     tmux.send_keys(&target.id, "", true).map_err(failed)?;
-    if let Err(error) = tmux.set_window_option(&target.id, PROMPTED_BY_OPTION, &sender.id) {
+    if kind == MessageType::Prompt
+        && let Err(error) = tmux.set_window_option(&target.id, PROMPTED_BY_OPTION, &sender.id)
+    {
         logger::error!(
             "mcp: recording {} as the last sender to {} failed: {error}",
             sender.id,
@@ -147,10 +160,11 @@ pub fn deliver(
 /// Wraps `prompt` in the `<aot-message>` header that tells the receiver who sent it and how to answer.
 fn message(sender: &Window, kind: MessageType, prompt: &str) -> String {
     format!(
-        "<{HEADER_TAG} from=\"{}\" name=\"{}\" type=\"{}\" reply-with=\"reply_prompt\">\n{}\n</{HEADER_TAG}>",
+        "<{HEADER_TAG} from=\"{}\" name=\"{}\" type=\"{}\" {}>\n{}\n</{HEADER_TAG}>",
         escape_attribute(&sender.id),
         escape_attribute(&sender.name),
         kind.name(),
+        kind.reply_hint(&sender.id),
         escape_tags(&strip_controls(prompt)),
     )
 }
@@ -402,6 +416,23 @@ mod tests {
         let sender = window(2, "me", "claude", "/");
         assert!(message(&sender, MessageType::Prompt, "hi").contains(" type=\"prompt\" "));
         assert!(message(&sender, MessageType::Reply, "hi").contains(" type=\"reply\" "));
+    }
+
+    #[test]
+    fn test_prompt_is_answered_with_reply_prompt() {
+        let sender = window(2, "me", "claude", "/");
+        assert!(message(&sender, MessageType::Prompt, "hi").starts_with(
+            "<aot-message from=\"@12\" name=\"me\" type=\"prompt\" reply-with=\"reply_prompt\">\n"
+        ));
+    }
+
+    #[test]
+    fn test_reply_is_answered_with_send_prompt_to_the_sender() {
+        let sender = window(2, "me", "claude", "/");
+        assert!(
+            message(&sender, MessageType::Reply, "hi")
+                .starts_with("<aot-message from=\"@12\" name=\"me\" type=\"reply\" reply-with=\"send_prompt\" reply-to=\"@12\">\n")
+        );
     }
 
     #[test]

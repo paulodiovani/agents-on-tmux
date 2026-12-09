@@ -142,7 +142,7 @@ Notes:
 
 ### Prompts between agents
 
-Prompts sent with `send_prompt` and `reply_prompt` arrive wrapped in a header that names the sender:
+Prompts sent with `send_prompt` and `reply_prompt` arrive wrapped in a header that names the sender and how to answer:
 
 ```
 <aot-message from="@9" name="reviewer" type="prompt" reply-with="reply_prompt">
@@ -150,11 +150,17 @@ Please review the changes in src/main.rs
 </aot-message>
 ```
 
+```
+<aot-message from="@12" name="worker" type="reply" reply-with="send_prompt" reply-to="@12">
+The tests pass now
+</aot-message>
+```
+
 - `from` is the sender's id and `name` its window name.
 - `type` is `prompt` for `send_prompt` and `reply` for `reply_prompt`.
-- `reply-with` names the tool that answers the message.
+- `reply-with` names the tool that answers the message, and `reply-to` the agent id to give it.
 
-AOT remembers the last agent that prompted each agent, so `reply_prompt` takes only the reply and sends it to that agent. A reply counts as a prompt too, so it can be answered the same way. When a second agent prompts in between, the reply goes to the second one; the first can still be reached with `send_prompt` and the id in its header. Not every prompt needs a reply.
+AOT remembers the last agent that prompted each agent with `send_prompt`, so `reply_prompt` takes only the reply and sends it to that agent. Replies leave it unchanged: an agent that gets replies from several agents answers each one with `send_prompt` and the id in its `reply-to`, and its own `reply_prompt` still reaches the agent that prompted it. When a second agent prompts in between, the reply goes to the second one; the first can still be reached with `send_prompt` and the id in its header. Not every prompt needs a reply.
 
 AOT also records which agent created each window or agent with `new_window` or `new_agent`.
 
