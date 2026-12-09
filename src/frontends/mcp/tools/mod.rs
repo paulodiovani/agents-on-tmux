@@ -1,3 +1,5 @@
+mod kill_agent;
+mod kill_window;
 mod list_agents;
 mod list_windows;
 mod new_agent;

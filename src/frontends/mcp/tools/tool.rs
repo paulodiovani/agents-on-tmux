@@ -356,6 +356,47 @@ pub fn send_target(
     Ok(window)
 }
 
+/// Resolves the target of a kill tool: a window of the given kind created by the
+/// calling agent. An agent never ends itself.
+pub fn kill_target(
+    tmux: &dyn Tmux,
+    arguments: &Value,
+    context: &CallContext,
+    kind: TargetKind,
+) -> Result<Window, ToolOutput> {
+    let caller = caller_window(tmux, context)?;
+    let window = target_window(tmux, arguments, kind)?;
+    let id = &window.id;
+    match (kind, agents::is_agent(&window.running_command)) {
+        (TargetKind::Agent, None) => {
+            return Err(ToolOutput::error(format!("Window {id} is not an agent")));
+        }
+        (TargetKind::Window, Some(found)) => {
+            return Err(ToolOutput::error(format!(
+                "Window {id} is an agent ({})",
+                found.name()
+            )));
+        }
+        _ => {}
+    }
+    let created = match kind {
+        TargetKind::Window => "windows you opened",
+        TargetKind::Agent => "agents you started",
+    };
+    if *id == caller.id {
+        return Err(ToolOutput::error(format!(
+            "{} {id} is yourself; you can end only {created}",
+            kind.title()
+        )));
+    }
+    if window.aot_created_by.as_deref() != Some(caller.id.as_str()) {
+        return Err(ToolOutput::error(format!(
+            "You can end only {created}; {id} was not created by you"
+        )));
+    }
+    Ok(window)
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
@@ -837,5 +878,111 @@ pub(super) mod tests {
             let error = command_argument(&json!({ "command": command })).unwrap_err();
             assert!(error.text.starts_with("Invalid command"), "{}", error.text);
         }
+    }
+
+    fn created_by(mut window: Window, parent: &str) -> Window {
+        window.aot_created_by = Some(parent.into());
+        window
+    }
+
+    /// The caller is agent @12; it started @14 and opened @15.
+    fn family() -> Vec<Window> {
+        vec![
+            window(1, "user shell", "zsh", "/"),
+            window(2, "me", "claude", "/"),
+            window(3, "other", "codex", "/"),
+            created_by(window(4, "child", "claude", "/"), "@12"),
+            created_by(window(5, "child shell", "zsh", "/"), "@12"),
+            created_by(window(6, "nephew", "claude", "/"), "@13"),
+            created_by(window(7, "orphan", "claude", "/"), "@99"),
+        ]
+    }
+
+    fn kill(arguments: Value, kind: TargetKind) -> Result<Window, ToolOutput> {
+        let tmux = send_tmux(family(), Some("@12"));
+        kill_target(&tmux, &arguments, &caller_context(), kind)
+    }
+
+    #[test]
+    fn test_kill_target_accepts_own_children() {
+        assert_eq!(
+            kill(json!({ "id": "@14" }), TargetKind::Agent)
+                .unwrap()
+                .name,
+            "child"
+        );
+        assert_eq!(
+            kill(json!({ "index": 5 }), TargetKind::Window)
+                .unwrap()
+                .name,
+            "child shell"
+        );
+    }
+
+    #[test]
+    fn test_kill_target_refuses_itself() {
+        assert_eq!(
+            kill(json!({ "id": "@12" }), TargetKind::Agent)
+                .unwrap_err()
+                .text,
+            "Agent @12 is yourself; you can end only agents you started"
+        );
+    }
+
+    #[test]
+    fn test_kill_target_refuses_windows_created_by_others() {
+        assert_eq!(
+            kill(json!({ "index": 1 }), TargetKind::Window)
+                .unwrap_err()
+                .text,
+            "You can end only windows you opened; @11 was not created by you"
+        );
+        for id in ["@13", "@16", "@17"] {
+            assert_eq!(
+                kill(json!({ "id": id }), TargetKind::Agent)
+                    .unwrap_err()
+                    .text,
+                format!("You can end only agents you started; {id} was not created by you")
+            );
+        }
+    }
+
+    #[test]
+    fn test_kill_target_refuses_the_wrong_kind() {
+        assert_eq!(
+            kill(json!({ "id": "@15" }), TargetKind::Agent)
+                .unwrap_err()
+                .text,
+            "Window @15 is not an agent"
+        );
+        assert_eq!(
+            kill(json!({ "id": "@14" }), TargetKind::Window)
+                .unwrap_err()
+                .text,
+            "Window @14 is an agent (Claude)"
+        );
+    }
+
+    #[test]
+    fn test_kill_target_resolves_the_target_like_other_tools() {
+        assert_eq!(
+            kill(json!({ "id": "@14", "index": 5 }), TargetKind::Agent)
+                .unwrap_err()
+                .text,
+            "Index 5 is agent @15, not @14; call list_agents to check the target"
+        );
+    }
+
+    #[test]
+    fn test_kill_target_needs_a_known_caller() {
+        let tmux = windows_tmux(family());
+        let error = kill_target(
+            &tmux,
+            &json!({ "id": "@14" }),
+            &CallContext::default(),
+            TargetKind::Agent,
+        )
+        .unwrap_err();
+        assert!(error.text.starts_with("You are not running inside AOT"));
     }
 }

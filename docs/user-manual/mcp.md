@@ -130,6 +130,8 @@ The two forms never overlap: "window 3" means index 3, and "window @3" means id 
 | `send_command`   | Run a command (program and arguments) in a window running a shell                        |
 | `send_prompt`    | Give a prompt to another agent                                                           |
 | `reply_prompt`   | Reply to the last agent that gave the caller a prompt                                    |
+| `kill_window`    | End a window the caller opened                                                           |
+| `kill_agent`     | End an agent the caller started                                                          |
 
 Notes:
 
@@ -138,6 +140,7 @@ Notes:
 - `new_agent` reports an error when the agent exits right after starting (for example, when it is not installed).
 - `send_command` passes each argument as-is; shell syntax such as pipes or redirection is not interpreted.
 - Agents cannot send commands or prompts to their own window.
+- Agents can end only the windows and agents they created, never themselves. Windows opened by the user, by other agents, or by an agent that has since closed cannot be ended by any agent.
 - `new_window`, `new_agent`, `rename_window` and `rename_agent` return the window's id and index.
 
 ### Prompts between agents

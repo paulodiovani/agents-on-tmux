@@ -19,8 +19,8 @@ tmux `renumber-windows on`, closing a window shifts every index after it).
 | ----------------------------------------------------------- | ----- | -------- | --- |
 | 1. Stable window ids and `id` targets                       | #68   | ✅ Done (2026-12-08) | #100 |
 | 2. Relations, message header and target-free `reply_prompt` |       | ✅ Done (2026-12-08) | #102 |
-| 2.1 Reply envelope points at `send_prompt`                  |       | 🔍 In review | #106 |
-| 3. Kill tools                                               | #92   | ⬜ To do |     |
+| 2.1 Reply envelope points at `send_prompt`                  |       | ✅ Done | #106 |
+| 3. Kill tools                                               | #92   | 🚧 In progress |     |
 | 4. Tool access list                                         | #93   | ⬜ To do |     |
 
 Status: ⬜ To do, 🚧 In progress, 🔍 In review, ✅ Done (date). Each task's PR
@@ -521,7 +521,7 @@ helper in `tool.rs`:
 ```json
 {
   "name": "kill_agent",
-  "description": "End an agent you started, or yourself. Takes the agent id or index.",
+  "description": "End an agent you started. Takes the agent id or index.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -570,25 +570,21 @@ helper in `tool.rs`:
 
 - `kill_agent` only targets agents; `kill_window` only targets non-agent
   windows.
-- Allowed when the target is the caller's own window, or its `@aot_created_by` is
-  the caller's window.
-- Refused when the target is the session's last window.
+- Allowed only when the target's `@aot_created_by` is the caller's window;
+  the tool checks it. An agent never ends itself, so the session's last
+  window (always the caller's) is never a target.
 - Calls `tmux.kill_window(target.id)`. Not `read_only`.
-- Killing your own window ends the calling agent, so its result may never be
-  delivered. Accepted.
 - Agent-visible text does not promise that every process ends (`nohup`,
   `setsid` and SIGHUP-ignoring processes survive).
 
 Registry: add both after `reply_prompt`; update `test_all_tools_names_in_order`.
 
-Tests: kills own child; kills itself; refuses a window the user opened,
-another agent's child, an orphan with a dangling parent, the last window, and
-the wrong kind (agent vs. window); unknown caller; target resolution as in
-task 1.
+Tests: kills own child; refuses itself, a window the user opened, another
+agent's child, an orphan with a dangling parent, and the wrong kind (agent vs.
+window); unknown caller; target resolution as in task 1.
 
-Docs: `docs/user-manual/mcp.md` rows and the ownership rule. Changelog
-(Added): "MCP `kill_window` and `kill_agent` tools, limited to windows the
-caller created and its own window."
+Docs: `docs/user-manual/mcp.md` rows and the ownership rule. No changelog
+entry while the MCP server is unreleased.
 
 ## Task 4: tool access list (#93)
 
