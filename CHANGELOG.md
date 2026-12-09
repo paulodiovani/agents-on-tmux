@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Side-panel highlight following hover while the panel is unfocused
 - TUI side-panel failing to launch when the `aot` path contains spaces, or when `--tui`/`--no-tui` were passed explicitly
 
+### Security
+- Upgrade `serde_json`, `lru` and `rustix` past RustSec advisories, and replace yanked `serde` and `pin-project-lite` releases
+
 ## [1.0.0] - 2026-09-21
 
 ### Changed
