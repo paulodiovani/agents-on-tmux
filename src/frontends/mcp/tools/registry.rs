@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use super::kill_agent::KillAgent;
+use super::kill_window::KillWindow;
 use super::list_agents::ListAgents;
 use super::list_windows::ListWindows;
 use super::new_agent::NewAgent;
@@ -29,7 +31,9 @@ pub fn all_tools(tmux: Arc<dyn Tmux + Send + Sync>, default_dir: PathBuf) -> Vec
         Box::new(RenameAgent::new(Arc::clone(&tmux))),
         Box::new(SendCommand::new(Arc::clone(&tmux))),
         Box::new(SendPrompt::new(Arc::clone(&tmux))),
-        Box::new(ReplyPrompt::new(tmux)),
+        Box::new(ReplyPrompt::new(Arc::clone(&tmux))),
+        Box::new(KillWindow::new(Arc::clone(&tmux))),
+        Box::new(KillAgent::new(tmux)),
     ]
 }
 
@@ -56,6 +60,8 @@ mod tests {
                 "send_command",
                 "send_prompt",
                 "reply_prompt",
+                "kill_window",
+                "kill_agent",
             ]
         );
     }
