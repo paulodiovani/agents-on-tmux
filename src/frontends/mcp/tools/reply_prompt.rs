@@ -128,7 +128,7 @@ mod tests {
             .withf(|id, text| {
                 id == "@15"
                     && text
-                        == "<aot-message from=\"@12\" name=\"me\" type=\"reply\" reply-with=\"reply_prompt\">\nhello\n</aot-message>"
+                        == "<aot-message from=\"@12\" name=\"me\" type=\"reply\" reply-with=\"send_prompt\" reply-to=\"@12\">\nhello\n</aot-message>"
             })
             .times(1)
             .return_once(|_, _| Ok(()));
@@ -136,10 +136,7 @@ mod tests {
             .with(eq("@15"), eq(""), eq(true))
             .times(1)
             .return_once(|_, _, _| Ok(()));
-        tmux.expect_set_window_option()
-            .with(eq("@15"), eq("@aot_prompted_by"), eq("@12"))
-            .times(1)
-            .return_once(|_, _, _| Ok(()));
+        tmux.expect_set_window_option().times(0);
 
         let output = tool(tmux).call(&json!({ "prompt": "hello" }), &caller());
 
@@ -147,15 +144,16 @@ mod tests {
     }
 
     #[test]
-    fn test_reply_to_a_reply() {
+    fn test_reply_keeps_the_receivers_last_prompter() {
         let mut me = window(2, "me", "claude", "/");
         me.aot_prompted_by = Some("@15".into());
-        let windows = Arc::new(Mutex::new(vec![me, window(5, "asker", "codex", "/")]));
+        let mut asker = window(5, "asker", "codex", "/");
+        asker.aot_prompted_by = Some("@13".into());
+        let windows = vec![me, asker, window(3, "parent", "claude", "/")];
         let pasted = Arc::new(Mutex::new(Vec::new()));
         let mut tmux = MockTmux::new();
-        let listed = windows.clone();
         tmux.expect_list_windows()
-            .returning(move || Ok(listed.lock().unwrap().clone()));
+            .returning(move || Ok(windows.clone()));
         tmux.expect_window_for_pane()
             .returning(|pane| Ok(pane.replace('%', "@")));
         let log = pasted.clone();
@@ -164,27 +162,18 @@ mod tests {
             Ok(())
         });
         tmux.expect_send_keys().returning(|_, _, _| Ok(()));
-        let recorded = windows.clone();
-        tmux.expect_set_window_option()
-            .returning(move |id, _, sender| {
-                for window in recorded.lock().unwrap().iter_mut() {
-                    if window.id == id {
-                        window.aot_prompted_by = Some(sender.to_string());
-                    }
-                }
-                Ok(())
-            });
+        tmux.expect_set_window_option().times(0);
         let tool = tool(tmux);
         let from = |pane: &str| CallContext {
             pane: Some(pane.into()),
         };
 
         let first = tool.call(&json!({ "prompt": "done" }), &from("%12"));
-        let second = tool.call(&json!({ "prompt": "thanks" }), &from("%15"));
+        let second = tool.call(&json!({ "prompt": "all done" }), &from("%15"));
 
         assert_eq!(first, ToolOutput::text("Sent reply to agent @15"));
-        assert_eq!(second, ToolOutput::text("Sent reply to agent @12"));
-        assert_eq!(*pasted.lock().unwrap(), ["@15", "@12"]);
+        assert_eq!(second, ToolOutput::text("Sent reply to agent @13"));
+        assert_eq!(*pasted.lock().unwrap(), ["@15", "@13"]);
     }
 
     #[test]

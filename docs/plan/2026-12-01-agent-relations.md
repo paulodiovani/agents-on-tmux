@@ -19,6 +19,7 @@ tmux `renumber-windows on`, closing a window shifts every index after it).
 | ----------------------------------------------------------- | ----- | -------- | --- |
 | 1. Stable window ids and `id` targets                       | #68   | ✅ Done (2026-12-08) | #100 |
 | 2. Relations, message header and target-free `reply_prompt` |       | ✅ Done (2026-12-08) | #102 |
+| 2.1 Reply envelope points at `send_prompt`                  |       | 🔍 In review | #106 |
 | 3. Kill tools                                               | #92   | ⬜ To do |     |
 | 4. Tool access list                                         | #93   | ⬜ To do |     |
 
@@ -423,7 +424,8 @@ Recording:
   have none.
 - `send_prompt` and `reply_prompt` set `@aot_prompted_by` on the receiver
   after a successful delivery, overwriting the previous sender. A reply can
-  be replied to.
+  be replied to. (Changed by [task 2.1](#task-21-reply-envelope-points-at-send_prompt):
+  only `send_prompt` sets it.)
 
 Message header (replaces `[from agent N]`):
 
@@ -472,6 +474,31 @@ Review the changes in src/main.rs and tell me what breaks.
 - Known limit: if a second agent prompts while the first prompt is being
   handled, the reply goes to the second one. The header names the original
   sender, so the agent can still reach it by id.
+
+## Task 2.1: reply envelope points at `send_prompt`
+
+An orchestrator that gets replies from several agents can only answer the
+last one with `reply_prompt`, and each reply overwrites its `@aot_prompted_by`,
+so its own `reply_prompt` goes to the child that replied last instead of the
+agent that prompted it. Each envelope now says on its own how to answer it:
+
+```
+<aot-message from="@9" name="reviewer" type="prompt" reply-with="reply_prompt">
+<aot-message from="@12" name="worker" type="reply" reply-with="send_prompt" reply-to="@12">
+```
+
+- A prompt keeps `reply-with="reply_prompt"`.
+- A reply says `reply-with="send_prompt"` and `reply-to` with the sender's id,
+  in the same form as `send_prompt`'s `id` argument.
+- Only `send_prompt` sets `@aot_prompted_by`; `reply_prompt` leaves the
+  receiver's unchanged, so `reply_prompt` always answers the last prompt.
+- Tool names and descriptions are unchanged.
+
+Tests: header per message type; a reply records no sender and the receiver's
+next `reply_prompt` still reaches its own prompter.
+
+Docs: `docs/user-manual/mcp.md` (both header forms, `reply-to`, reply rule).
+No changelog entry while the MCP server is unreleased.
 
 Tests: option parsing (set, unset, dangling); parent recorded by
 `new_window`/`new_agent`; sender recorded by `send_prompt`/`reply_prompt`;
