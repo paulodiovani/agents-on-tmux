@@ -267,7 +267,7 @@ mod tests {
         app.handle_mouse_action(MouseAction::Click(second_row.x, second_row.y), SIZE);
 
         assert_eq!(app.current_selected(), 1);
-        assert!(tmux.recorded().contains(&"select_window 4".to_string()));
+        assert!(tmux.recorded().contains(&"select_window @14".to_string()));
     }
 
     #[test]
@@ -306,7 +306,7 @@ mod tests {
         app.handle_mouse_action(MouseAction::Click(second_row.x, second_row.y), SIZE);
 
         assert_eq!(app.current_selected(), 1);
-        assert!(tmux.recorded().contains(&"select_window 4".to_string()));
+        assert!(tmux.recorded().contains(&"select_window @14".to_string()));
     }
 
     #[test]
@@ -445,7 +445,8 @@ mod tests {
 
         // A structural change happened externally; the event tells us to reload.
         tmux.windows.lock().unwrap().push(Window {
-            id: 99,
+            id: "@99".to_string(),
+            index: 5,
             name: "window-5".to_string(),
             pane_pid: 10005,
             running_command: "bash".to_string(),

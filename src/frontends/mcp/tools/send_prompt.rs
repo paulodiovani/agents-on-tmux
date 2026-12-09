@@ -4,7 +4,10 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::tool::{CallContext, Tool, ToolOutput, caller_window, send_target, text_argument};
+use super::tool::{
+    CallContext, TargetKind, Tool, ToolOutput, caller_window, send_target, target_schema,
+    text_argument,
+};
 use crate::backends::agents;
 use crate::backends::tmux::Tmux;
 
@@ -16,13 +19,13 @@ pub struct SendPrompt {
     submit_delay: Duration,
 }
 
-/// Agents involved in a delivered prompt, by window index.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Agents involved in a delivered prompt.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Delivery {
-    /// Window index of the calling agent that signed the prompt.
+    /// Window index of the calling agent, as signed in the prompt.
     pub sender: u32,
-    /// Window index of the agent that received the prompt.
-    pub target: u32,
+    /// Window id (`@N`) of the agent that received the prompt.
+    pub target: String,
 }
 
 impl SendPrompt {
@@ -41,32 +44,26 @@ impl Tool for SendPrompt {
     }
 
     fn description(&self) -> &'static str {
-        "Give another agent a prompt, signed \"[from agent N]\" with your index N. Takes the agent index and the prompt; multi-line prompts are fine."
+        "Give another agent a prompt, signed \"[from agent N]\" with your index N. Takes the agent id or index and the prompt; multi-line prompts are fine."
     }
 
     fn input_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "index": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "description": "Agent index",
-                },
+        target_schema(
+            TargetKind::Agent,
+            json!({
                 "prompt": {
                     "type": "string",
                     "description": "Prompt to submit to the agent",
                 },
-            },
-            "required": ["index", "prompt"],
-            "additionalProperties": false,
-        })
+            }),
+            &["prompt"],
+        )
     }
 
     fn call(&self, arguments: &Value, context: &CallContext) -> ToolOutput {
         match send_signed_prompt(self.tmux.as_ref(), arguments, context, self.submit_delay) {
             Ok(delivery) => ToolOutput::text(format!(
-                "Sent prompt to the agent in window {} as agent {}",
+                "Sent prompt to agent {} as agent {}",
                 delivery.target, delivery.sender
             )),
             Err(error) => error,
@@ -74,8 +71,8 @@ impl Tool for SendPrompt {
     }
 }
 
-/// Delivers the `prompt` argument to the agent at the `index` argument, signed
-/// with the calling agent's window index.
+/// Delivers the `prompt` argument to the agent targeted by the `id` or `index`
+/// arguments, signed with the calling agent's window index.
 pub fn send_signed_prompt(
     tmux: &dyn Tmux,
     arguments: &Value,
@@ -89,19 +86,19 @@ pub fn send_signed_prompt(
             "Only agents can send prompts, since prompts are signed with the sender agent's index",
         ));
     }
-    let target = send_target(tmux, arguments, context, true)?;
+    let target = send_target(tmux, arguments, context, TargetKind::Agent)?;
     let failed = |error| {
         ToolOutput::error(format!(
             "Failed to send prompt to window {}: {error}",
             target.id
         ))
     };
-    tmux.paste_buffer(target.id, &sign(sender.id, &prompt))
+    tmux.paste_buffer(&target.id, &sign(sender.index, &prompt))
         .map_err(failed)?;
     thread::sleep(delay);
-    tmux.send_keys(target.id, "", true).map_err(failed)?;
+    tmux.send_keys(&target.id, "", true).map_err(failed)?;
     Ok(Delivery {
-        sender: sender.id,
+        sender: sender.index,
         target: target.id,
     })
 }
@@ -122,13 +119,13 @@ mod tests {
     use mockall::Sequence;
     use mockall::predicate::eq;
 
-    fn tmux_with(windows: Vec<Window>, caller_index: u32) -> MockTmux {
+    fn tmux_with(windows: Vec<Window>, caller_id: &'static str) -> MockTmux {
         let mut tmux = MockTmux::new();
         tmux.expect_list_windows()
             .returning(move || Ok(windows.clone()));
         tmux.expect_window_for_pane()
             .with(eq("%1"))
-            .returning(move |_| Ok(caller_index));
+            .returning(move |_| Ok(caller_id.into()));
         tmux
     }
 
@@ -163,16 +160,16 @@ mod tests {
 
     #[test]
     fn test_pastes_signed_prompt_then_presses_enter() {
-        let mut tmux = tmux_with(windows(), 2);
+        let mut tmux = tmux_with(windows(), "@12");
         let mut sequence = Sequence::new();
         let expected = "[from agent 2] fix the tests\nthen commit";
         tmux.expect_paste_buffer()
-            .with(eq(4), eq(expected))
+            .with(eq("@14"), eq(expected))
             .times(1)
             .in_sequence(&mut sequence)
             .return_once(|_, _| Ok(()));
         tmux.expect_send_keys()
-            .with(eq(4), eq(""), eq(true))
+            .with(eq("@14"), eq(""), eq(true))
             .times(1)
             .in_sequence(&mut sequence)
             .return_once(|_, _, _| Ok(()));
@@ -187,9 +184,23 @@ mod tests {
             delivery,
             Ok(Delivery {
                 sender: 2,
-                target: 4
+                target: "@14".into()
             })
         );
+    }
+
+    #[test]
+    fn test_targets_agent_by_id() {
+        let mut tmux = tmux_with(windows(), "@12");
+        tmux.expect_paste_buffer()
+            .with(eq("@14"), eq("[from agent 2] hi"))
+            .times(1)
+            .return_once(|_, _| Ok(()));
+        tmux.expect_send_keys().return_once(|_, _, _| Ok(()));
+
+        let delivery = send(tmux, json!({ "id": "@14", "prompt": "hi" }), &caller());
+
+        assert_eq!(delivery.unwrap().target, "@14");
     }
 
     #[test]
@@ -206,7 +217,7 @@ mod tests {
     #[test]
     fn test_requires_an_agent_caller() {
         let error = send(
-            tmux_with(windows(), 7),
+            tmux_with(windows(), "@17"),
             json!({ "index": 4, "prompt": "hi" }),
             &caller(),
         )
@@ -217,7 +228,7 @@ mod tests {
     #[test]
     fn test_refuses_non_agent_target_and_own_window() {
         let error = send(
-            tmux_with(windows(), 2),
+            tmux_with(windows(), "@12"),
             json!({ "index": 7, "prompt": "hi" }),
             &caller(),
         )
@@ -225,12 +236,12 @@ mod tests {
         assert!(error.text.contains("only agents accept prompts"));
 
         let error = send(
-            tmux_with(windows(), 2),
+            tmux_with(windows(), "@12"),
             json!({ "index": 2, "prompt": "hi" }),
             &caller(),
         )
         .unwrap_err();
-        assert!(error.text.starts_with("Index 2 is yourself"));
+        assert_eq!(error.text, "Agent @12 is yourself; choose another target");
     }
 
     #[test]
@@ -241,7 +252,7 @@ mod tests {
 
     #[test]
     fn test_paste_failure_is_tool_error() {
-        let mut tmux = tmux_with(windows(), 2);
+        let mut tmux = tmux_with(windows(), "@12");
         tmux.expect_paste_buffer()
             .return_once(|_, _| Err(TmuxError::WindowNotFound));
 
@@ -249,13 +260,13 @@ mod tests {
 
         assert_eq!(
             error.text,
-            "Failed to send prompt to window 4: Window not found"
+            "Failed to send prompt to window @14: Window not found"
         );
     }
 
     #[test]
     fn test_enter_failure_is_tool_error() {
-        let mut tmux = tmux_with(windows(), 2);
+        let mut tmux = tmux_with(windows(), "@12");
         tmux.expect_paste_buffer().return_once(|_, _| Ok(()));
         tmux.expect_send_keys()
             .return_once(|_, _, _| Err(TmuxError::WindowNotFound));
@@ -265,7 +276,7 @@ mod tests {
 
     #[test]
     fn test_tool_confirms_delivery() {
-        let mut tmux = tmux_with(windows(), 2);
+        let mut tmux = tmux_with(windows(), "@12");
         tmux.expect_paste_buffer().return_once(|_, _| Ok(()));
         tmux.expect_send_keys().return_once(|_, _, _| Ok(()));
 
@@ -273,7 +284,7 @@ mod tests {
 
         assert_eq!(
             output,
-            ToolOutput::text("Sent prompt to the agent in window 4 as agent 2")
+            ToolOutput::text("Sent prompt to agent @14 as agent 2")
         );
     }
 
@@ -303,6 +314,11 @@ mod tests {
         assert_eq!(tool.name(), "send_prompt");
         assert!(!tool.read_only());
         assert!(tool.description().contains("[from agent N]"));
-        assert_eq!(tool.input_schema()["required"], json!(["index", "prompt"]));
+        assert!(tool.description().contains("agent id or index"));
+        assert_eq!(tool.input_schema()["required"], json!(["prompt"]));
+        assert_eq!(
+            tool.input_schema()["properties"]["id"]["description"],
+            "Agent id, e.g. @9; give id, index or both"
+        );
     }
 }

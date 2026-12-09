@@ -42,10 +42,10 @@ pub trait Tmux {
         command: Option<&'a [String]>,
         detached: bool,
     ) -> Result<Window, TmuxError>;
-    /// Kills the window with the given id.
-    fn kill_window(&self, id: u32) -> Result<(), TmuxError>;
-    /// Selects (focuses) the window with the given id.
-    fn select_window(&self, id: u32) -> Result<(), TmuxError>;
+    /// Kills the window with the given id (`@N`).
+    fn kill_window(&self, id: &str) -> Result<(), TmuxError>;
+    /// Selects (focuses) the window with the given id (`@N`).
+    fn select_window(&self, id: &str) -> Result<(), TmuxError>;
     /// Switches to the last-active pane in the session.
     fn last_pane(&self) -> Result<(), TmuxError>;
     /// Splits the current window horizontally, creating a side pane of the
@@ -59,20 +59,20 @@ pub trait Tmux {
     /// default, or the global scope when `global` is set.
     fn show_options(&self, name: &str, global: bool) -> Result<String, TmuxError>;
     /// Prompts the user to rename the window via the tmux command prompt.
-    fn prompt_rename_window(&self, id: u32, name: &str) -> Result<(), TmuxError>;
+    fn prompt_rename_window(&self, id: &str, name: &str) -> Result<(), TmuxError>;
     /// Returns the text of the window's active pane: the visible screen plus up
     /// to `history` lines of scrollback above it.
-    fn capture_pane(&self, id: u32, history: u32) -> Result<String, TmuxError>;
-    /// Returns the id of the window holding the given pane (`%N`).
-    fn window_for_pane(&self, pane_id: &str) -> Result<u32, TmuxError>;
+    fn capture_pane(&self, id: &str, history: u32) -> Result<String, TmuxError>;
+    /// Returns the id (`@N`) of the window holding the given pane (`%N`).
+    fn window_for_pane(&self, pane_id: &str) -> Result<String, TmuxError>;
     /// Types `text` literally into the window's active pane, then presses
     /// Enter when `enter` is set.
-    fn send_keys(&self, id: u32, text: &str, enter: bool) -> Result<(), TmuxError>;
+    fn send_keys(&self, id: &str, text: &str, enter: bool) -> Result<(), TmuxError>;
     /// Pastes `text` into the window's active pane, as a bracketed paste when the
     /// pane's application enables it, so newlines stay part of the text.
-    fn paste_buffer(&self, id: u32, text: &str) -> Result<(), TmuxError>;
+    fn paste_buffer(&self, id: &str, text: &str) -> Result<(), TmuxError>;
     /// Sets the window's name directly, without prompting the user.
-    fn rename_window(&self, id: u32, name: &str) -> Result<(), TmuxError>;
+    fn rename_window(&self, id: &str, name: &str) -> Result<(), TmuxError>;
 }
 
 const PASTE_BUFFER_PREFIX: &str = "aot-paste";
@@ -129,7 +129,10 @@ pub struct TmuxDriver<E: CommandExecutor = ShellCommandExecutor> {
 /// Represents a tmux window and its runtime state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Window {
-    pub id: u32,
+    /// Stable tmux window id as tmux prints it (e.g. `@9`).
+    pub id: String,
+    /// Position of the window in the session, which can change when windows move.
+    pub index: u32,
     pub name: String,
     pub pane_pid: u32,
     pub running_command: String,
@@ -338,9 +341,9 @@ impl<E: CommandExecutor> Tmux for TmuxDriver<E> {
         let output = self.executor.execute(&[
             "list-windows",
             "-t",
-            &target(&self.session, None, None),
+            &session_target(&self.session),
             "-F",
-            "#{window_index}\t#{window_name}\t#{pane_pid}\t#{pane_current_command}\t#{pane_current_path}\t#{window_active}\t#{window_activity_flag}",
+            "#{window_id}\t#{window_index}\t#{window_name}\t#{pane_pid}\t#{pane_current_command}\t#{pane_current_path}\t#{window_active}\t#{window_activity_flag}",
         ])?;
 
         Ok(output.lines().filter_map(parse_window_line).collect())
@@ -353,9 +356,9 @@ impl<E: CommandExecutor> Tmux for TmuxDriver<E> {
         command: Option<&'a [String]>,
         detached: bool,
     ) -> Result<Window, TmuxError> {
-        let session = target(&self.session, None, None);
+        let session = session_target(&self.session);
         let name = name.map(escape_formats);
-        let mut args = vec!["new-window", "-t", &session, "-P", "-F", "#{window_index}"];
+        let mut args = vec!["new-window", "-t", &session, "-P", "-F", "#{window_id}"];
 
         if detached {
             args.push("-d");
@@ -372,10 +375,7 @@ impl<E: CommandExecutor> Tmux for TmuxDriver<E> {
         }
 
         let output = self.executor.execute(&args)?;
-        let id = output
-            .trim()
-            .parse::<u32>()
-            .map_err(|_| TmuxError::UnexpectedOutput(output))?;
+        let id = parse_window_id(&output).ok_or(TmuxError::UnexpectedOutput(output))?;
 
         self.list_windows()?
             .into_iter()
@@ -383,23 +383,19 @@ impl<E: CommandExecutor> Tmux for TmuxDriver<E> {
             .ok_or(TmuxError::WindowNotFound)
     }
 
-    fn kill_window(&self, id: u32) -> Result<(), TmuxError> {
-        let id_str = id.to_string();
-        let target = target(&self.session, Some(&id_str), None);
-        self.executor.execute(&["kill-window", "-t", &target])?;
+    fn kill_window(&self, id: &str) -> Result<(), TmuxError> {
+        self.executor.execute(&["kill-window", "-t", id])?;
         Ok(())
     }
 
-    fn select_window(&self, id: u32) -> Result<(), TmuxError> {
-        let id_str = id.to_string();
-        let target = target(&self.session, Some(&id_str), None);
-        self.executor.execute(&["select-window", "-t", &target])?;
+    fn select_window(&self, id: &str) -> Result<(), TmuxError> {
+        self.executor.execute(&["select-window", "-t", id])?;
         Ok(())
     }
 
     fn last_pane(&self) -> Result<(), TmuxError> {
         self.executor
-            .execute(&["last-pane", "-t", &target(&self.session, None, None)])?;
+            .execute(&["last-pane", "-t", &session_target(&self.session)])?;
         Ok(())
     }
 
@@ -417,7 +413,7 @@ impl<E: CommandExecutor> Tmux for TmuxDriver<E> {
                 "-F",
                 "#{pane_id}",
                 "-t",
-                &target(&self.session, None, None),
+                &session_target(&self.session),
                 command,
             ])
             .map(|s| s.trim().to_string())
@@ -445,48 +441,40 @@ impl<E: CommandExecutor> Tmux for TmuxDriver<E> {
         self.executor.execute(&args).map(|s| s.trim().to_string())
     }
 
-    fn prompt_rename_window(&self, id: u32, name: &str) -> Result<(), TmuxError> {
-        let target = format!("{}:{}", self.session, id);
-        let template = format!("rename-window -t \"{target}\" \"%%\"");
+    fn prompt_rename_window(&self, id: &str, name: &str) -> Result<(), TmuxError> {
+        let template = format!("rename-window -t \"{id}\" \"%%\"");
         self.executor
             .execute(&["command-prompt", "-I", name, &template])
             .map(|_| ())
     }
 
-    fn capture_pane(&self, id: u32, history: u32) -> Result<String, TmuxError> {
-        let target = target(&self.session, Some(&id.to_string()), None);
+    fn capture_pane(&self, id: &str, history: u32) -> Result<String, TmuxError> {
         let start = format!("-{history}");
         self.executor
-            .execute(&["capture-pane", "-p", "-J", "-t", &target, "-S", &start])
+            .execute(&["capture-pane", "-p", "-J", "-t", id, "-S", &start])
     }
 
-    fn window_for_pane(&self, pane_id: &str) -> Result<u32, TmuxError> {
+    fn window_for_pane(&self, pane_id: &str) -> Result<String, TmuxError> {
         let output =
             self.executor
-                .execute(&["display-message", "-p", "-t", pane_id, "#{window_index}"])?;
-        output
-            .trim()
-            .parse::<u32>()
-            .map_err(|_| TmuxError::UnexpectedOutput(output))
+                .execute(&["display-message", "-p", "-t", pane_id, "#{window_id}"])?;
+        parse_window_id(&output).ok_or(TmuxError::UnexpectedOutput(output))
     }
 
-    fn send_keys(&self, id: u32, text: &str, enter: bool) -> Result<(), TmuxError> {
-        let target = target(&self.session, Some(&id.to_string()), None);
+    fn send_keys(&self, id: &str, text: &str, enter: bool) -> Result<(), TmuxError> {
         if !text.is_empty() {
             self.executor
-                .execute(&["send-keys", "-t", &target, "-l", "--", text])?;
+                .execute(&["send-keys", "-t", id, "-l", "--", text])?;
         }
 
         if enter {
-            self.executor
-                .execute(&["send-keys", "-t", &target, "Enter"])?;
+            self.executor.execute(&["send-keys", "-t", id, "Enter"])?;
         }
 
         Ok(())
     }
 
-    fn paste_buffer(&self, id: u32, text: &str) -> Result<(), TmuxError> {
-        let target = target(&self.session, Some(&id.to_string()), None);
+    fn paste_buffer(&self, id: &str, text: &str) -> Result<(), TmuxError> {
         let buffer = format!(
             "{PASTE_BUFFER_PREFIX}-{}-{}",
             std::process::id(),
@@ -495,14 +483,13 @@ impl<E: CommandExecutor> Tmux for TmuxDriver<E> {
         self.executor
             .execute(&["set-buffer", "-b", &buffer, "--", text])?;
         self.executor
-            .execute(&["paste-buffer", "-b", &buffer, "-p", "-d", "-t", &target])?;
+            .execute(&["paste-buffer", "-b", &buffer, "-p", "-d", "-t", id])?;
         Ok(())
     }
 
-    fn rename_window(&self, id: u32, name: &str) -> Result<(), TmuxError> {
-        let target = target(&self.session, Some(&id.to_string()), None);
+    fn rename_window(&self, id: &str, name: &str) -> Result<(), TmuxError> {
         self.executor
-            .execute(&["rename-window", "-t", &target, "--", &escape_formats(name)])
+            .execute(&["rename-window", "-t", id, "--", &escape_formats(name)])
             .map(|_| ())
     }
 }
@@ -562,14 +549,21 @@ fn escape_formats(name: &str) -> String {
     name.replace('#', "##")
 }
 
-/// Builds a tmux target such as `session:window.pane`.
-fn target(session: &str, window: Option<&str>, pane: Option<&str>) -> String {
-    match (window, pane) {
-        (Some(w), Some(p)) => format!("{}:{}.{}", session, w, p),
-        (Some(w), None) => format!("{}:{}", session, w),
-        (None, Some(p)) => format!("{}:.{}", session, p),
-        (None, None) => format!("{}:", session),
-    }
+/// Builds the tmux target of a whole session (`session:`).
+fn session_target(session: &str) -> String {
+    format!("{session}:")
+}
+
+/// Whether `text` is a window id as tmux prints it: `@` followed by digits.
+pub fn is_window_id(text: &str) -> bool {
+    text.strip_prefix('@')
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Reads a window id as tmux prints it (`@N`), keeping the `@`.
+fn parse_window_id(output: &str) -> Option<String> {
+    let id = output.trim();
+    is_window_id(id).then(|| id.to_string())
 }
 
 fn parse_window_line(line: &str) -> Option<Window> {
@@ -579,6 +573,7 @@ fn parse_window_line(line: &str) -> Option<Window> {
     let parts: Vec<&str> = line.split('\t').collect();
     let &[
         id,
+        index,
         name,
         pane_pid,
         running_command,
@@ -588,17 +583,25 @@ fn parse_window_line(line: &str) -> Option<Window> {
     ] = parts.as_slice()
     else {
         logger::debug!(
-            "tmux: malformed window line (expected 7 fields, got {}): {}",
+            "tmux: malformed window line (expected 8 fields, got {}): {}",
             parts.len(),
             truncate(line, 80)
         );
         return None;
     };
 
-    let id = match id.parse::<u32>() {
-        Ok(id) => id,
+    let Some(id) = parse_window_id(id) else {
+        logger::debug!("tmux: malformed window id '{}': {}", id, truncate(line, 80));
+        return None;
+    };
+    let index = match index.parse::<u32>() {
+        Ok(index) => index,
         Err(_) => {
-            logger::debug!("tmux: malformed window id '{}': {}", id, truncate(line, 80));
+            logger::debug!(
+                "tmux: malformed window index '{}': {}",
+                index,
+                truncate(line, 80)
+            );
             return None;
         }
     };
@@ -616,6 +619,7 @@ fn parse_window_line(line: &str) -> Option<Window> {
 
     Some(Window {
         id,
+        index,
         name: name.to_string(),
         pane_pid,
         running_command: running_command.to_string(),
@@ -729,12 +733,7 @@ mod tests {
                     }
                 }
                 Some(&"kill-window") => {
-                    let id_str = args
-                        .windows(2)
-                        .find(|w| w[0] == "-t")
-                        .and_then(|w| w[1].split(':').nth(1))
-                        .unwrap_or("0");
-                    let id: u32 = id_str.parse().unwrap_or(0);
+                    let id = args.windows(2).find(|w| w[0] == "-t").map_or("", |w| w[1]);
                     self.windows.borrow_mut().retain(|w| w.id != id);
                     Ok(String::new())
                 }
@@ -744,8 +743,9 @@ mod tests {
                         .iter()
                         .map(|w| {
                             format!(
-                                "{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                                 w.id,
+                                w.index,
                                 w.name,
                                 w.pane_pid,
                                 w.running_command,
@@ -769,9 +769,11 @@ mod tests {
                         .map(|w| w[1].to_string())
                         .unwrap_or_else(|| "unnamed".to_string());
                     let mut windows = self.windows.borrow_mut();
-                    let id = windows.iter().map(|w| w.id).max().unwrap_or(0) + 1;
+                    let index = windows.iter().map(|w| w.index).max().unwrap_or(0) + 1;
+                    let id = format!("@{}", index + 10);
                     let window = Window {
-                        id,
+                        id: id.clone(),
+                        index,
                         name,
                         pane_pid: 12345,
                         running_command: "bash".to_string(),
@@ -793,7 +795,7 @@ mod tests {
                 Some(&"resize-pane") => Ok(String::new()),
                 Some(&"command-prompt") => Ok(String::new()),
                 Some(&"capture-pane") => Ok("$ ls\nsrc\n".to_string()),
-                Some(&"display-message") if args.contains(&"%7") => Ok("4\n".to_string()),
+                Some(&"display-message") if args.contains(&"%7") => Ok("@4\n".to_string()),
                 Some(&"display-message") if args.contains(&"#S") => Ok("work\n".to_string()),
                 Some(&"display-message") => Ok(String::new()),
                 Some(&"split-window") => Ok(self.pane_id.borrow().clone()),
@@ -1015,9 +1017,10 @@ mod tests {
 
     #[test]
     fn test_parse_window_line_valid() {
-        let line = "1\tagent-1\t12345\tbash\t/home/user/project\t0\t0";
+        let line = "@7\t1\tagent-1\t12345\tbash\t/home/user/project\t0\t0";
         let window = parse_window_line(line).unwrap();
-        assert_eq!(window.id, 1);
+        assert_eq!(window.id, "@7");
+        assert_eq!(window.index, 1);
         assert_eq!(window.name, "agent-1");
         assert!(!window.notification_pending);
         assert_eq!(window.running_command, "bash");
@@ -1029,9 +1032,9 @@ mod tests {
 
     #[test]
     fn test_parse_window_line_with_notification() {
-        let line = "2\tagent-2\t23456\tzsh\t/home/user\t0\t1";
+        let line = "@2\t2\tagent-2\t23456\tzsh\t/home/user\t0\t1";
         let window = parse_window_line(line).unwrap();
-        assert_eq!(window.id, 2);
+        assert_eq!(window.id, "@2");
         assert_eq!(window.name, "agent-2");
         assert!(window.notification_pending);
         assert_eq!(window.running_command, "zsh");
@@ -1042,9 +1045,9 @@ mod tests {
 
     #[test]
     fn test_parse_window_line_active() {
-        let line = "3\tagent-3\t34567\tbash\t/tmp\t1\t0";
+        let line = "@3\t3\tagent-3\t34567\tbash\t/tmp\t1\t0";
         let window = parse_window_line(line).unwrap();
-        assert_eq!(window.id, 3);
+        assert_eq!(window.id, "@3");
         assert!(window.is_active);
         assert_eq!(window.current_dir, "/tmp");
         assert_eq!(window.pane_pid, 34567);
@@ -1057,8 +1060,11 @@ mod tests {
         assert!(parse_window_line("1\tname\t0").is_none());
         assert!(parse_window_line("1\tname\t0\tbash").is_none());
         assert!(parse_window_line("1\tname\t0\tbash\t0").is_none());
-        assert!(parse_window_line("1\tname\tnotanumber\tbash\t/path\t0\t0").is_none());
-        assert!(parse_window_line("notanumber\tname\t12345\tbash\t/path\t0\t0").is_none());
+        assert!(parse_window_line("@1\t1\tname\tnotanumber\tbash\t/path\t0\t0").is_none());
+        assert!(parse_window_line("@1\tnotanumber\tname\t12345\tbash\t/path\t0\t0").is_none());
+        assert!(parse_window_line("1\t1\tname\t12345\tbash\t/path\t0\t0").is_none());
+        assert!(parse_window_line("@\t1\tname\t12345\tbash\t/path\t0\t0").is_none());
+        assert!(parse_window_line("@1x\t1\tname\t12345\tbash\t/path\t0\t0").is_none());
     }
 
     #[test]
@@ -1073,7 +1079,8 @@ mod tests {
     fn test_list_windows_with_windows() {
         let executor = MockCommandExecutor::with_session();
         executor.windows.borrow_mut().push(Window {
-            id: 1,
+            id: "@5".to_string(),
+            index: 1,
             name: "test-window".to_string(),
             pane_pid: 12345,
             running_command: "bash".to_string(),
@@ -1085,6 +1092,8 @@ mod tests {
         let driver = TmuxDriver::with_executor(executor);
         let windows = driver.list_windows().unwrap();
         assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].id, "@5");
+        assert_eq!(windows[0].index, 1);
         assert_eq!(windows[0].name, "test-window");
     }
 
@@ -1109,7 +1118,7 @@ mod tests {
                 "agents-on-tmux:",
                 "-P",
                 "-F",
-                "#{window_index}",
+                "#{window_id}",
                 "-n",
                 "test-window"
             ]
@@ -1128,7 +1137,8 @@ mod tests {
         let window = driver
             .create_window(None, Some("/tmp/project"), Some(&command), true)
             .unwrap();
-        assert_eq!(window.id, 1);
+        assert_eq!(window.id, "@11");
+        assert_eq!(window.index, 1);
 
         let commands = driver.executor.commands.borrow();
         let new_window = commands.iter().find(|cmd| cmd[0] == "new-window").unwrap();
@@ -1140,7 +1150,7 @@ mod tests {
                 "agents-on-tmux:",
                 "-P",
                 "-F",
-                "#{window_index}",
+                "#{window_id}",
                 "-d",
                 "-c",
                 "/tmp/project",
@@ -1153,7 +1163,7 @@ mod tests {
     }
 
     #[test]
-    fn test_create_window_finds_the_window_by_printed_index() {
+    fn test_create_window_finds_the_window_by_printed_id() {
         let executor = MockCommandExecutor::with_session();
         let driver = TmuxDriver::with_executor(executor);
         driver
@@ -1162,7 +1172,7 @@ mod tests {
         let second = driver
             .create_window(Some("same"), None, None, false)
             .unwrap();
-        assert_eq!(second.id, 2);
+        assert_eq!(second.id, "@12");
     }
 
     #[test]
@@ -1179,7 +1189,8 @@ mod tests {
     fn test_kill_window() {
         let executor = MockCommandExecutor::with_session();
         executor.windows.borrow_mut().push(Window {
-            id: 1,
+            id: "@1".to_string(),
+            index: 0,
             name: "to-kill".to_string(),
             pane_pid: 12345,
             running_command: "bash".to_string(),
@@ -1189,16 +1200,24 @@ mod tests {
             started_at: None,
         });
         let driver = TmuxDriver::with_executor(executor);
-        assert!(driver.kill_window(1).is_ok());
+        assert!(driver.kill_window("@1").is_ok());
         let windows = driver.list_windows().unwrap();
         assert!(windows.is_empty());
+        assert_eq!(
+            driver.executor.commands.borrow()[0],
+            ["kill-window", "-t", "@1"]
+        );
     }
 
     #[test]
     fn test_select_window() {
         let executor = MockCommandExecutor::with_session();
         let driver = TmuxDriver::with_executor(executor);
-        assert!(driver.select_window(1).is_ok());
+        assert!(driver.select_window("@1").is_ok());
+        assert_eq!(
+            driver.executor.commands.borrow()[0],
+            ["select-window", "-t", "@1"]
+        );
     }
 
     #[test]
@@ -1211,7 +1230,8 @@ mod tests {
     #[test]
     fn test_window_struct_fields() {
         let window = Window {
-            id: 42,
+            id: "@42".to_string(),
+            index: 4,
             name: "test".to_string(),
             pane_pid: 12345,
             running_command: "echo hello".to_string(),
@@ -1220,7 +1240,8 @@ mod tests {
             notification_pending: true,
             started_at: Some(Instant::now() - Duration::from_secs(60)),
         };
-        assert_eq!(window.id, 42);
+        assert_eq!(window.id, "@42");
+        assert_eq!(window.index, 4);
         assert_eq!(window.name, "test");
         assert_eq!(window.running_command, "echo hello");
         assert!(window.started_at.is_some());
@@ -1497,7 +1518,7 @@ mod tests {
     fn test_prompt_rename_window_command_args() {
         let executor = MockCommandExecutor::with_session();
         let driver = TmuxDriver::with_executor(executor);
-        driver.prompt_rename_window(1, "my-window").unwrap();
+        driver.prompt_rename_window("@1", "my-window").unwrap();
 
         let commands = driver.executor.commands.borrow();
         let prompt_cmd = commands
@@ -1510,7 +1531,7 @@ mod tests {
                 "command-prompt".to_string(),
                 "-I".to_string(),
                 "my-window".to_string(),
-                "rename-window -t \"agents-on-tmux:1\" \"%%\"".to_string(),
+                "rename-window -t \"@1\" \"%%\"".to_string(),
             ]
         );
     }
@@ -1520,21 +1541,13 @@ mod tests {
         let executor = MockCommandExecutor::with_session();
         let driver = TmuxDriver::with_executor(executor);
 
-        let output = driver.capture_pane(3, 120).unwrap();
+        let output = driver.capture_pane("@3", 120).unwrap();
 
         assert_eq!(output, "$ ls\nsrc\n");
         let commands = driver.executor.commands.borrow();
         assert_eq!(
             commands.last().unwrap().as_slice(),
-            [
-                "capture-pane",
-                "-p",
-                "-J",
-                "-t",
-                "agents-on-tmux:3",
-                "-S",
-                "-120"
-            ]
+            ["capture-pane", "-p", "-J", "-t", "@3", "-S", "-120"]
         );
     }
 
@@ -1543,11 +1556,11 @@ mod tests {
         let executor = MockCommandExecutor::with_session();
         let driver = TmuxDriver::with_executor(executor);
 
-        assert_eq!(driver.window_for_pane("%7").unwrap(), 4);
+        assert_eq!(driver.window_for_pane("%7").unwrap(), "@4");
         let commands = driver.executor.commands.borrow();
         assert_eq!(
             commands.last().unwrap().as_slice(),
-            ["display-message", "-p", "-t", "%7", "#{window_index}"]
+            ["display-message", "-p", "-t", "%7", "#{window_id}"]
         );
     }
 
@@ -1565,7 +1578,7 @@ mod tests {
     fn send_keys_commands(text: &str, enter: bool) -> Vec<Vec<String>> {
         let executor = MockCommandExecutor::with_session();
         let driver = TmuxDriver::with_executor(executor);
-        driver.send_keys(2, text, enter).unwrap();
+        driver.send_keys("@2", text, enter).unwrap();
         driver.executor.commands.borrow().clone()
     }
 
@@ -1574,8 +1587,8 @@ mod tests {
         assert_eq!(
             send_keys_commands("-n ls", true),
             [
-                vec!["send-keys", "-t", "agents-on-tmux:2", "-l", "--", "-n ls"],
-                vec!["send-keys", "-t", "agents-on-tmux:2", "Enter"],
+                vec!["send-keys", "-t", "@2", "-l", "--", "-n ls"],
+                vec!["send-keys", "-t", "@2", "Enter"],
             ]
         );
     }
@@ -1584,14 +1597,7 @@ mod tests {
     fn test_send_keys_without_enter() {
         assert_eq!(
             send_keys_commands("ls", false),
-            [vec![
-                "send-keys",
-                "-t",
-                "agents-on-tmux:2",
-                "-l",
-                "--",
-                "ls"
-            ]]
+            [vec!["send-keys", "-t", "@2", "-l", "--", "ls"]]
         );
     }
 
@@ -1599,7 +1605,7 @@ mod tests {
     fn test_send_keys_enter_only() {
         assert_eq!(
             send_keys_commands("", true),
-            [vec!["send-keys", "-t", "agents-on-tmux:2", "Enter"]]
+            [vec!["send-keys", "-t", "@2", "Enter"]]
         );
     }
 
@@ -1608,8 +1614,8 @@ mod tests {
         let executor = MockCommandExecutor::with_session();
         let driver = TmuxDriver::with_executor(executor);
 
-        driver.paste_buffer(2, "-first\nsecond").unwrap();
-        driver.paste_buffer(2, "again").unwrap();
+        driver.paste_buffer("@2", "-first\nsecond").unwrap();
+        driver.paste_buffer("@2", "again").unwrap();
 
         let commands = driver.executor.commands.borrow();
         let buffer = commands[0][2].clone();
@@ -1627,7 +1633,7 @@ mod tests {
                 "-p",
                 "-d",
                 "-t",
-                "agents-on-tmux:2"
+                "@2"
             ]
         );
         assert_ne!(commands[2][2], buffer);
@@ -1638,18 +1644,12 @@ mod tests {
         let executor = MockCommandExecutor::with_session();
         let driver = TmuxDriver::with_executor(executor);
 
-        driver.rename_window(3, "#{pane_id} #(date)").unwrap();
+        driver.rename_window("@3", "#{pane_id} #(date)").unwrap();
 
         let commands = driver.executor.commands.borrow();
         assert_eq!(
             commands.last().unwrap().as_slice(),
-            [
-                "rename-window",
-                "-t",
-                "agents-on-tmux:3",
-                "--",
-                "##{pane_id} ##(date)"
-            ]
+            ["rename-window", "-t", "@3", "--", "##{pane_id} ##(date)"]
         );
     }
 
@@ -1672,12 +1672,12 @@ mod tests {
         let executor = MockCommandExecutor::with_session();
         let driver = TmuxDriver::with_executor(executor);
 
-        driver.rename_window(3, "-review").unwrap();
+        driver.rename_window("@3", "-review").unwrap();
 
         let commands = driver.executor.commands.borrow();
         assert_eq!(
             commands.last().unwrap().as_slice(),
-            ["rename-window", "-t", "agents-on-tmux:3", "--", "-review"]
+            ["rename-window", "-t", "@3", "--", "-review"]
         );
     }
 

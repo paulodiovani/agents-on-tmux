@@ -28,7 +28,7 @@ impl Tool for ListWindows {
     }
 
     fn description(&self) -> &'static str {
-        "List windows running a shell or a command. Returns {\"windows\": [{\"index\", \"name\", \"command\", \"current_dir\", \"active\"}]}."
+        "List windows running a shell or a command. Returns {\"windows\": [{\"id\", \"index\", \"name\", \"command\", \"current_dir\", \"active\"}]}."
     }
 
     fn input_schema(&self) -> Value {
@@ -46,7 +46,8 @@ impl Tool for ListWindows {
             .filter(|window| agents::is_agent(&window.running_command).is_none())
             .map(|window| {
                 json!({
-                    "index": window.id,
+                    "id": window.id,
+                    "index": window.index,
                     "name": window.name,
                     "command": window.running_command,
                     "current_dir": window.current_dir,
@@ -90,8 +91,8 @@ mod tests {
 
         assert!(!output.is_error);
         let expected = json!({ "windows": [
-            { "index": 1, "name": "shell", "command": "zsh", "current_dir": "/home/u", "active": true },
-            { "index": 4, "name": "server", "command": "cargo", "current_dir": "/home/u/project", "active": false },
+            { "id": "@11", "index": 1, "name": "shell", "command": "zsh", "current_dir": "/home/u", "active": true },
+            { "id": "@14", "index": 4, "name": "server", "command": "cargo", "current_dir": "/home/u/project", "active": false },
         ] });
         assert_eq!(output.structured, Some(expected.clone()));
         assert_eq!(output.text, expected.to_string());

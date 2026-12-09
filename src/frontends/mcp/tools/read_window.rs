@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::tool::{CallContext, Tool, ToolOutput, find_window, index_argument};
+use super::tool::{CallContext, TargetKind, Tool, ToolOutput, target_schema, target_window};
 use crate::backends::tmux::Tmux;
 
 const DEFAULT_LINES: u64 = 50;
@@ -11,12 +11,18 @@ const MAX_LINES: u64 = 2000;
 /// Reads the recent output of a window in the AOT session.
 pub struct ReadWindow {
     tmux: Arc<dyn Tmux + Send + Sync>,
+    kind: TargetKind,
 }
 
 impl ReadWindow {
     /// Creates the tool over the nested AOT tmux session.
     pub fn new(tmux: Arc<dyn Tmux + Send + Sync>) -> Self {
-        Self { tmux }
+        Self::targeting(tmux, TargetKind::Window)
+    }
+
+    /// Creates the tool with its target arguments named for the given kind of window.
+    pub fn targeting(tmux: Arc<dyn Tmux + Send + Sync>, kind: TargetKind) -> Self {
+        Self { tmux, kind }
     }
 }
 
@@ -30,18 +36,13 @@ impl Tool for ReadWindow {
     }
 
     fn description(&self) -> &'static str {
-        "Read the latest output of a window as plain text. Takes the window index and an optional number of lines (default 50, max 2000)."
+        "Read the latest output of a window as plain text. Takes the window id or index and an optional number of lines (default 50, max 2000)."
     }
 
     fn input_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "index": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "description": "Window index",
-                },
+        target_schema(
+            self.kind,
+            json!({
                 "lines": {
                     "type": "integer",
                     "minimum": 1,
@@ -49,30 +50,27 @@ impl Tool for ReadWindow {
                     "default": DEFAULT_LINES,
                     "description": "How many of the latest lines to return",
                 },
-            },
-            "required": ["index"],
-            "additionalProperties": false,
-        })
+            }),
+            &[],
+        )
     }
 
     fn call(&self, arguments: &Value, _context: &CallContext) -> ToolOutput {
-        let index = match index_argument(arguments) {
-            Ok(index) => index,
-            Err(error) => return error,
-        };
-
         let lines = match lines_argument(arguments) {
             Ok(lines) => lines,
             Err(error) => return error,
         };
 
-        if let Err(error) = find_window(self.tmux.as_ref(), index) {
-            return error;
-        }
+        let window = match target_window(self.tmux.as_ref(), arguments, self.kind) {
+            Ok(window) => window,
+            Err(error) => return error,
+        };
 
-        match self.tmux.capture_pane(index, lines) {
+        match self.tmux.capture_pane(&window.id, lines) {
             Ok(capture) => ToolOutput::text(last_lines(&capture, lines as usize)),
-            Err(error) => ToolOutput::error(format!("Failed to read window {index}: {error}")),
+            Err(error) => {
+                ToolOutput::error(format!("Failed to read window {}: {error}", window.id))
+            }
         }
     }
 }
@@ -125,7 +123,7 @@ mod tests {
     fn test_reads_last_lines_with_default_count() {
         let mut tmux = tmux_with_window(2);
         tmux.expect_capture_pane()
-            .with(eq(2), eq(50))
+            .with(eq("@12"), eq(50))
             .times(1)
             .return_once(|_, _| Ok("$ ls  \nsrc\n\n\n".into()));
 
@@ -138,7 +136,7 @@ mod tests {
     fn test_reads_requested_number_of_lines() {
         let mut tmux = tmux_with_window(1);
         tmux.expect_capture_pane()
-            .with(eq(1), eq(2))
+            .with(eq("@11"), eq(2))
             .times(1)
             .return_once(|_, _| Ok("a\nb\nc\n".into()));
 
@@ -151,7 +149,7 @@ mod tests {
     fn test_lines_are_clamped() {
         let mut tmux = tmux_with_window(1);
         tmux.expect_capture_pane()
-            .with(eq(1), eq(2000))
+            .with(eq("@11"), eq(2000))
             .times(1)
             .return_once(|_, _| Ok("a\n".into()));
 
@@ -159,7 +157,7 @@ mod tests {
 
         let mut tmux = tmux_with_window(1);
         tmux.expect_capture_pane()
-            .with(eq(1), eq(1))
+            .with(eq("@11"), eq(1))
             .times(1)
             .return_once(|_, _| Ok("a\nb\n".into()));
 
@@ -174,17 +172,31 @@ mod tests {
     }
 
     #[test]
-    fn test_invalid_index_is_tool_error() {
+    fn test_reads_window_by_id() {
+        let mut tmux = tmux_with_window(1);
+        tmux.expect_capture_pane()
+            .with(eq("@11"), eq(50))
+            .times(1)
+            .return_once(|_, _| Ok("a\n".into()));
+
+        assert_eq!(call(tmux, json!({ "id": "@11" })).text, "a");
+    }
+
+    #[test]
+    fn test_invalid_target_is_tool_error() {
         let output = call(MockTmux::new(), json!({ "index": "@1" }));
         assert!(output.is_error);
-        assert!(output.text.starts_with("Invalid index"));
+        assert_eq!(output.text, "Window index is an integer, e.g. 3");
+
+        let output = call(MockTmux::new(), json!({ "id": 1 }));
+        assert_eq!(output.text, "Window ids start with @, e.g. @33");
     }
 
     #[test]
     fn test_unknown_window_is_tool_error() {
         let output = call(tmux_with_window(1), json!({ "index": 5 }));
         assert!(output.is_error);
-        assert!(output.text.starts_with("No window or agent with index 5"));
+        assert_eq!(output.text, "No window with index 5");
     }
 
     #[test]
@@ -196,7 +208,7 @@ mod tests {
         let output = call(tmux, json!({ "index": 1 }));
 
         assert!(output.is_error);
-        assert_eq!(output.text, "Failed to read window 1: Window not found");
+        assert_eq!(output.text, "Failed to read window @11: Window not found");
     }
 
     #[test]
@@ -210,8 +222,14 @@ mod tests {
         let tool = ReadWindow::new(Arc::new(MockTmux::new()));
         assert_eq!(tool.name(), "read_window");
         assert!(tool.read_only());
-        assert!(tool.description().contains("index"));
-        assert_eq!(tool.input_schema()["required"], json!(["index"]));
+        assert!(tool.description().contains("window id or index"));
+        let schema = tool.input_schema();
+        assert!(schema.get("required").is_none());
+        assert_eq!(
+            schema["anyOf"],
+            json!([{ "required": ["id"] }, { "required": ["index"] }])
+        );
+        assert_eq!(schema["properties"]["id"]["pattern"], "^@[0-9]+$");
         assert_eq!(tool.input_schema()["properties"]["lines"]["maximum"], 2000);
     }
 }

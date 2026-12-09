@@ -272,7 +272,7 @@ fn title_line<'a>(window: &Window, styles: &RowStyles, width: usize) -> Line<'a>
     let (prefix, prefix_style) = if window.is_active {
         ("* ".to_string(), styles.accent)
     } else {
-        (format!("{} ", window.id), styles.dim)
+        (format!("{} ", window.index), styles.dim)
     };
     let time = format_elapsed(window.started_at);
     let right = time.width() + NOTIFICATION_SLOT;
@@ -612,7 +612,8 @@ mod tests {
     fn session() -> FakeTmux {
         FakeTmux::with_windows(vec![
             Window {
-                id: 1,
+                id: "@1".to_string(),
+                index: 1,
                 name: "w1".to_string(),
                 pane_pid: 10001,
                 running_command: "bash".to_string(),
@@ -622,7 +623,8 @@ mod tests {
                 started_at: Some(Instant::now() - Duration::from_secs(125)),
             },
             Window {
-                id: 2,
+                id: "@2".to_string(),
+                index: 2,
                 name: "w2".to_string(),
                 pane_pid: 10002,
                 running_command: "claude".to_string(),
@@ -640,9 +642,10 @@ mod tests {
         new_app(&nested_driver, &parent_driver, None, None)
     }
 
-    fn window(id: u32, name: &str, command: &str, dir: &str, seconds: u64) -> Window {
+    fn window(index: u32, name: &str, command: &str, dir: &str, seconds: u64) -> Window {
         Window {
-            id,
+            id: format!("@{}", index + 20),
+            index,
             name: name.to_string(),
             pane_pid: 12345,
             running_command: command.to_string(),
@@ -653,9 +656,9 @@ mod tests {
         }
     }
 
-    /// Columns the row prefix (id, or the active marker) adds before the name.
-    fn prefix_width(id: u32) -> usize {
-        id.to_string().width() + 1
+    /// Columns the row prefix (index, or the active marker) adds before the name.
+    fn prefix_width(index: u32) -> usize {
+        index.to_string().width() + 1
     }
 
     /// Three agent windows, the first active, the second notifying. The directories
@@ -1289,7 +1292,8 @@ mod tests {
         // After refresh: active_tab=Agents, 1 agent + 1 regular window
         let app = app_with(vec![
             Window {
-                id: 1,
+                id: "@1".to_string(),
+                index: 1,
                 name: "w1".to_string(),
                 pane_pid: 10001,
                 running_command: "bash".to_string(),
@@ -1299,7 +1303,8 @@ mod tests {
                 started_at: Some(Instant::now() - Duration::from_secs(60)),
             },
             Window {
-                id: 2,
+                id: "@2".to_string(),
+                index: 2,
                 name: "w2".to_string(),
                 pane_pid: 10002,
                 running_command: "claude".to_string(),
@@ -1355,7 +1360,8 @@ mod tests {
         // 1 agent + 1 regular window → both tabs have content
         let mut app = app_with(vec![
             Window {
-                id: 1,
+                id: "@1".to_string(),
+                index: 1,
                 name: "w1".to_string(),
                 pane_pid: 10001,
                 running_command: "bash".to_string(),
@@ -1365,7 +1371,8 @@ mod tests {
                 started_at: Some(Instant::now() - Duration::from_secs(60)),
             },
             Window {
-                id: 2,
+                id: "@2".to_string(),
+                index: 2,
                 name: "w2".to_string(),
                 pane_pid: 10002,
                 running_command: "claude".to_string(),
@@ -1422,7 +1429,8 @@ mod tests {
         // 3 agents, terminal fits 2 rows → only 2 window regions
         let app = app_with(vec![
             Window {
-                id: 1,
+                id: "@1".to_string(),
+                index: 1,
                 name: "w1".to_string(),
                 pane_pid: 10001,
                 running_command: "claude".to_string(),
@@ -1432,7 +1440,8 @@ mod tests {
                 started_at: Some(Instant::now() - Duration::from_secs(60)),
             },
             Window {
-                id: 2,
+                id: "@2".to_string(),
+                index: 2,
                 name: "w2".to_string(),
                 pane_pid: 10002,
                 running_command: "opencode".to_string(),
@@ -1442,7 +1451,8 @@ mod tests {
                 started_at: Some(Instant::now() - Duration::from_secs(30)),
             },
             Window {
-                id: 3,
+                id: "@3".to_string(),
+                index: 3,
                 name: "w3".to_string(),
                 pane_pid: 10003,
                 running_command: "bash".to_string(),

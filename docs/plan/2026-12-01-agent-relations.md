@@ -17,7 +17,7 @@ tmux `renumber-windows on`, closing a window shifts every index after it).
 
 | Task                                                        | Issue | Status   | PR  |
 | ----------------------------------------------------------- | ----- | -------- | --- |
-| 1. Stable window ids and `id` targets                       | #68   | ⬜ To do |     |
+| 1. Stable window ids and `id` targets                       | #68   | ✅ Done (2026-12-08) | #100 |
 | 2. Relations, message header and target-free `reply_prompt` |       | ⬜ To do |     |
 | 3. Kill tools                                               | #92   | ⬜ To do |     |
 | 4. Tool access list                                         | #93   | ⬜ To do |     |
@@ -364,7 +364,7 @@ built from the known agents at runtime):
 ```json
 {
   "name": "send_prompt",
-  "description": "Give another agent a prompt, signed with your id. Takes the agent id or index and the prompt; multi-line prompts are fine.",
+  "description": "Give another agent a prompt, signed \"[from agent N]\" with your index N. Takes the agent id or index and the prompt; multi-line prompts are fine.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -599,14 +599,15 @@ Each task produces a single branch and PR, stacked: task 1 branches from
 `main`, each later task from the previous task's branch. Task 4 does not
 depend on the others and can move up the stack.
 Each PR closes its issue (#68, none, #92, #93) and has a manual How to test
-section, including a check of the new schemas with several agents. Each task
-goes through the [review](#review-after-each-task) before its PR is opened,
-and the next task starts only once that review is addressed.
+section, including a check of the new schemas with several agents. Each
+task's PR is opened as soon as its code is committed, then the task goes
+through the [review](#review-after-each-task); the next task starts only once
+that review is addressed.
 
 ## Review after each task
 
-When a task's code is committed on its branch, and before its PR is opened,
-the implementing agent asks a reviewer agent to check it through AOT's MCP
+When a task's code is committed and pushed and its PR is opened, the
+implementing agent asks a reviewer agent to check it through AOT's MCP
 tools.
 
 1. Start the reviewer with `new_agent`:
@@ -642,8 +643,9 @@ tools.
    When done, send your feedback back with reply_prompt.
    ```
 
-3. Wait for the reply, fix what holds up, and note in the PR description
-   which findings were addressed or set aside and why.
+3. Wait for the reply, fix what holds up, push the fixes to the PR, and note
+   in the PR description which findings were addressed or set aside and
+   why.
 
 The task is complete only when the review has run and every finding is
 addressed (fixed, or set aside with a reason). Until then its tracker row

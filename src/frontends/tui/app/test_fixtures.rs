@@ -33,11 +33,13 @@ pub fn test_app() -> (App, FakeTmux) {
     (app, tmux)
 }
 
-/// Four windows: two agents (ids 2 and 4, the first active) and two shells.
+/// Four windows: two agents (indexes 2 and 4, ids @12 and @14, the first
+/// active) and two shells (indexes 1 and 3, ids @11 and @13).
 pub fn session() -> FakeTmux {
     FakeTmux::with_windows(vec![
         Window {
-            id: 1,
+            id: "@11".to_string(),
+            index: 1,
             name: "window-1".to_string(),
             pane_pid: 10001,
             running_command: "cargo build".to_string(),
@@ -47,7 +49,8 @@ pub fn session() -> FakeTmux {
             started_at: Some(Instant::now() - Duration::from_secs(125)),
         },
         Window {
-            id: 2,
+            id: "@12".to_string(),
+            index: 2,
             name: "agent-2".to_string(),
             pane_pid: 10002,
             running_command: "claude".to_string(),
@@ -57,7 +60,8 @@ pub fn session() -> FakeTmux {
             started_at: Some(Instant::now() - Duration::from_secs(45)),
         },
         Window {
-            id: 3,
+            id: "@13".to_string(),
+            index: 3,
             name: "window-3".to_string(),
             pane_pid: 10003,
             running_command: "python main.py".to_string(),
@@ -67,7 +71,8 @@ pub fn session() -> FakeTmux {
             started_at: Some(Instant::now() - Duration::from_secs(300)),
         },
         Window {
-            id: 4,
+            id: "@14".to_string(),
+            index: 4,
             name: "agent-4".to_string(),
             pane_pid: 10004,
             running_command: "opencode".to_string(),

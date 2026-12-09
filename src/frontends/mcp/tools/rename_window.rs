@@ -2,18 +2,26 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::tool::{CallContext, Tool, ToolOutput, find_window, index_argument, name_argument};
+use super::tool::{
+    CallContext, TargetKind, Tool, ToolOutput, name_argument, target_schema, target_window,
+};
 use crate::backends::tmux::Tmux;
 
 /// Renames a window managed by AOT.
 pub struct RenameWindow {
     tmux: Arc<dyn Tmux + Send + Sync>,
+    kind: TargetKind,
 }
 
 impl RenameWindow {
     /// Creates the tool over the nested AOT tmux session.
     pub fn new(tmux: Arc<dyn Tmux + Send + Sync>) -> Self {
-        Self { tmux }
+        Self::targeting(tmux, TargetKind::Window)
+    }
+
+    /// Creates the tool with its target arguments named for the given kind of window.
+    pub fn targeting(tmux: Arc<dyn Tmux + Send + Sync>, kind: TargetKind) -> Self {
+        Self { tmux, kind }
     }
 }
 
@@ -23,26 +31,20 @@ impl Tool for RenameWindow {
     }
 
     fn description(&self) -> &'static str {
-        "Rename a window. Takes the window index and the new name, a single line. Returns {\"index\", \"name\"}."
+        "Rename a window. Takes the window id or index and the new name, a single line. Returns {\"id\", \"index\", \"name\"}."
     }
 
     fn input_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "index": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "description": "Window index",
-                },
+        target_schema(
+            self.kind,
+            json!({
                 "name": {
                     "type": "string",
                     "description": "New name, a single line",
                 },
-            },
-            "required": ["index", "name"],
-            "additionalProperties": false,
-        })
+            }),
+            &["name"],
+        )
     }
 
     fn call(&self, arguments: &Value, _context: &CallContext) -> ToolOutput {
@@ -52,18 +54,18 @@ impl Tool for RenameWindow {
             Err(error) => return error,
         };
 
-        let index = match index_argument(arguments) {
-            Ok(index) => index,
+        let window = match target_window(self.tmux.as_ref(), arguments, self.kind) {
+            Ok(window) => window,
             Err(error) => return error,
         };
 
-        if let Err(error) = find_window(self.tmux.as_ref(), index) {
-            return error;
-        }
-
-        match self.tmux.rename_window(index, &name) {
-            Ok(()) => ToolOutput::json(json!({ "index": index, "name": name })),
-            Err(error) => ToolOutput::error(format!("Failed to rename window {index}: {error}")),
+        match self.tmux.rename_window(&window.id, &name) {
+            Ok(()) => {
+                ToolOutput::json(json!({ "id": window.id, "index": window.index, "name": name }))
+            }
+            Err(error) => {
+                ToolOutput::error(format!("Failed to rename window {}: {error}", window.id))
+            }
         }
     }
 }
@@ -90,7 +92,7 @@ mod tests {
     fn test_renames_window() {
         let mut tmux = tmux_with_window(3);
         tmux.expect_rename_window()
-            .with(eq(3), eq("tests"))
+            .with(eq("@13"), eq("tests"))
             .times(1)
             .return_once(|_, _| Ok(()));
 
@@ -98,8 +100,21 @@ mod tests {
 
         assert_eq!(
             output.structured,
-            Some(json!({ "index": 3, "name": "tests" }))
+            Some(json!({ "id": "@13", "index": 3, "name": "tests" }))
         );
+    }
+
+    #[test]
+    fn test_renames_window_by_id_and_index() {
+        let mut tmux = tmux_with_window(3);
+        tmux.expect_rename_window()
+            .with(eq("@13"), eq("tests"))
+            .times(1)
+            .return_once(|_, _| Ok(()));
+
+        let output = call(tmux, json!({ "id": "@13", "index": 3, "name": "tests" }));
+
+        assert!(!output.is_error);
     }
 
     #[test]
@@ -115,13 +130,16 @@ mod tests {
     fn test_unknown_index_is_tool_error() {
         let output = call(tmux_with_window(3), json!({ "index": 4, "name": "x" }));
         assert!(output.is_error);
-        assert!(output.text.starts_with("No window or agent with index 4"));
+        assert_eq!(output.text, "No window with index 4");
     }
 
     #[test]
     fn test_invalid_index_is_tool_error() {
-        let output = call(MockTmux::new(), json!({ "index": "x", "name": "x" }));
-        assert!(output.text.starts_with("Invalid index"));
+        let output = call(MockTmux::new(), json!({ "index": "3", "name": "x" }));
+        assert_eq!(output.text, "Window index is an integer, e.g. 3");
+
+        let output = call(MockTmux::new(), json!({ "name": "x" }));
+        assert_eq!(output.text, "Give the window id or index");
     }
 
     #[test]
@@ -132,7 +150,7 @@ mod tests {
 
         let output = call(tmux, json!({ "index": 3, "name": "x" }));
 
-        assert_eq!(output.text, "Failed to rename window 3: Window not found");
+        assert_eq!(output.text, "Failed to rename window @13: Window not found");
     }
 
     #[test]
@@ -140,7 +158,11 @@ mod tests {
         let tool = RenameWindow::new(Arc::new(MockTmux::new()));
         assert_eq!(tool.name(), "rename_window");
         assert!(!tool.read_only());
-        assert!(tool.description().contains("index"));
-        assert_eq!(tool.input_schema()["required"], json!(["index", "name"]));
+        assert!(tool.description().contains("window id or index"));
+        assert_eq!(tool.input_schema()["required"], json!(["name"]));
+        assert_eq!(
+            tool.input_schema()["properties"]["index"]["description"],
+            "Window index; give id, index or both"
+        );
     }
 }
