@@ -621,7 +621,7 @@ mod tests {
                 is_active: false,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(125)),
-                aot_parent: None,
+                aot_created_by: None,
                 aot_prompted_by: None,
             },
             Window {
@@ -634,7 +634,7 @@ mod tests {
                 is_active: true,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(45)),
-                aot_parent: None,
+                aot_created_by: None,
                 aot_prompted_by: None,
             },
         ])
@@ -657,7 +657,7 @@ mod tests {
             is_active: true,
             notification_pending: false,
             started_at: Some(Instant::now() - Duration::from_secs(seconds)),
-            aot_parent: None,
+            aot_created_by: None,
             aot_prompted_by: None,
         }
     }
@@ -1307,7 +1307,7 @@ mod tests {
                 is_active: false,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(60)),
-                aot_parent: None,
+                aot_created_by: None,
                 aot_prompted_by: None,
             },
             Window {
@@ -1320,7 +1320,7 @@ mod tests {
                 is_active: true,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(30)),
-                aot_parent: None,
+                aot_created_by: None,
                 aot_prompted_by: None,
             },
         ]);
@@ -1379,7 +1379,7 @@ mod tests {
                 is_active: false,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(60)),
-                aot_parent: None,
+                aot_created_by: None,
                 aot_prompted_by: None,
             },
             Window {
@@ -1392,7 +1392,7 @@ mod tests {
                 is_active: true,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(30)),
-                aot_parent: None,
+                aot_created_by: None,
                 aot_prompted_by: None,
             },
         ]);
@@ -1452,7 +1452,7 @@ mod tests {
                 is_active: true,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(60)),
-                aot_parent: None,
+                aot_created_by: None,
                 aot_prompted_by: None,
             },
             Window {
@@ -1465,7 +1465,7 @@ mod tests {
                 is_active: false,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(30)),
-                aot_parent: None,
+                aot_created_by: None,
                 aot_prompted_by: None,
             },
             Window {
@@ -1478,7 +1478,7 @@ mod tests {
                 is_active: false,
                 notification_pending: false,
                 started_at: Some(Instant::now() - Duration::from_secs(10)),
-                aot_parent: None,
+                aot_created_by: None,
                 aot_prompted_by: None,
             },
         ]);

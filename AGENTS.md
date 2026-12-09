@@ -50,7 +50,7 @@ Two top-level modules under `src/`:
   - `TmuxDriver<E: CommandExecutor>` implements `Tmux` with dependency injection
   - `CommandExecutor` trait abstracts tmux command execution (real `ShellCommandExecutor` + mock for tests)
   - `watch_events` streams a session's control-mode events (`TmuxEvent`) from a background thread
-  - `Window` struct represents tmux window state (id `@N`, index, name, running_command, started_at, notification_pending, is_active, current_dir, and the `@aot_parent`/`@aot_prompted_by` relation options)
+  - `Window` struct represents tmux window state (id `@N`, index, name, running_command, started_at, notification_pending, is_active, current_dir, and the `@aot_created_by`/`@aot_prompted_by` relation options)
   - `KeyBinding` struct represents a tmux key binding (key, command)
   - `TmuxError` enum for error handling
   - `agents.rs` identifies agents by name and command

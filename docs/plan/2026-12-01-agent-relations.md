@@ -34,7 +34,8 @@ that.
   survive AOT restarts (the nested tmux server keeps running) and disappear
   with their window. AOT keeps no relation state of its own and needs no
   pruning.
-  - `@aot_parent`: stable id of the window whose agent created this one.
+  - `@aot_created_by`: stable id of the window whose agent created this one,
+    its parent.
   - `@aot_prompted_by`: stable id of the last agent that prompted this one.
     Only the last sender is kept: an agent answers one prompt at a time.
 - **Windows have two references.** The index is what the user sees and types
@@ -53,8 +54,8 @@ that.
 - **One purpose per tool.** `send_prompt` starts a conversation and
   `reply_prompt` answers one; neither description mentions the other.
 - **Only direct children can be killed.** When a window closes, its children
-  keep a dangling `@aot_parent` that matches no live window: no agent can kill
-  them.
+  keep a dangling `@aot_created_by` that matches no live window: no agent can
+  kill them.
 - **Caller identity** still comes from the pane id the shim sends in its
   handshake. Ownership is a guardrail, not a security boundary.
 
@@ -413,13 +414,13 @@ Backend:
 - New `Tmux` method `set_window_option(id, name, value)` (`set-option -w -t @N`).
 - `list_windows` (and `create_window`) read the relations with self-describing
   fields matching the option names, e.g.
-  `@aot_parent=#{@aot_parent}\t@aot_prompted_by=#{@aot_prompted_by}`; empty
-  values mean unset. `Window` gets `aot_parent: Option<String>` and
+  `@aot_created_by=#{@aot_created_by}\t@aot_prompted_by=#{@aot_prompted_by}`; empty
+  values mean unset. `Window` gets `aot_created_by: Option<String>` and
   `aot_prompted_by: Option<String>`, holding ids as `"@9"`.
 
 Recording:
 
-- `new_window` and `new_agent` set `@aot_parent` on the created window when
+- `new_window` and `new_agent` set `@aot_created_by` on the created window when
   the caller's window is known. Windows created from the TUI or by the user
   have none.
 - `send_prompt` and `reply_prompt` set `@aot_prompted_by` on the receiver
@@ -569,7 +570,7 @@ helper in `tool.rs`:
 
 - `kill_agent` only targets agents; `kill_window` only targets non-agent
   windows.
-- Allowed when the target is the caller's own window, or its `@aot_parent` is
+- Allowed when the target is the caller's own window, or its `@aot_created_by` is
   the caller's window.
 - Refused when the target is the session's last window.
 - Calls `tmux.kill_window(target.id)`. Not `read_only`.

@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-use crate::backends::tmux::{PARENT_OPTION, Tmux, Window, is_window_id};
+use crate::backends::tmux::{CREATED_BY_OPTION, Tmux, Window, is_window_id};
 use crate::backends::{agents, logger, shell};
 
 /// An MCP tool exposed to agents through the AOT MCP server.
@@ -306,7 +306,7 @@ pub fn record_parent(tmux: &dyn Tmux, context: &CallContext, window: &Window) {
     };
     let recorded = tmux
         .window_for_pane(pane)
-        .and_then(|parent| tmux.set_window_option(&window.id, PARENT_OPTION, &parent));
+        .and_then(|parent| tmux.set_window_option(&window.id, CREATED_BY_OPTION, &parent));
     if let Err(error) = recorded {
         logger::error!("mcp: recording the parent of {} failed: {error}", window.id);
     }
@@ -375,7 +375,7 @@ pub(super) mod tests {
             is_active: false,
             notification_pending: false,
             started_at: None,
-            aot_parent: None,
+            aot_created_by: None,
             aot_prompted_by: None,
         }
     }
