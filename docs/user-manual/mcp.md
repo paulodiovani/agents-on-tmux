@@ -145,22 +145,21 @@ Notes:
 Prompts sent with `send_prompt` and `reply_prompt` arrive wrapped in a header that names the sender and how to answer:
 
 ```
-<aot-message from="@9" name="reviewer" type="prompt" reply-with="reply_prompt">
+<aot from="@9 reviewer" reply-with="reply_prompt">
 Please review the changes in src/main.rs
-</aot-message>
+</aot>
 ```
 
 ```
-<aot-message from="@12" name="worker" type="reply" reply-with="send_prompt" reply-to="@12">
+<aot from="@12 worker" reply-with="send_prompt">
 The tests pass now
-</aot-message>
+</aot>
 ```
 
-- `from` is the sender's id and `name` its window name.
-- `type` is `prompt` for `send_prompt` and `reply` for `reply_prompt`.
-- `reply-with` names the tool that answers the message, and `reply-to` the agent id to give it.
+- `from` is the sender's id followed by its window name.
+- `reply-with` names the tool that answers the message: `reply_prompt` for a prompt sent with `send_prompt`, and `send_prompt` (with the id in `from`) for a reply sent with `reply_prompt`.
 
-AOT remembers the last agent that prompted each agent with `send_prompt`, so `reply_prompt` takes only the reply and sends it to that agent. Replies leave it unchanged: an agent that gets replies from several agents answers each one with `send_prompt` and the id in its `reply-to`, and its own `reply_prompt` still reaches the agent that prompted it. When a second agent prompts in between, the reply goes to the second one; the first can still be reached with `send_prompt` and the id in its header. Not every prompt needs a reply.
+AOT remembers the last agent that prompted each agent with `send_prompt`, so `reply_prompt` takes only the reply and sends it to that agent. Replies leave it unchanged: an agent that gets replies from several agents answers each one with `send_prompt` and the id in its `from`, and its own `reply_prompt` still reaches the agent that prompted it. When a second agent prompts in between, the reply goes to the second one; the first can still be reached with `send_prompt` and the id in its header. Not every prompt needs a reply.
 
 AOT also records which agent created each window or agent with `new_window` or `new_agent`.
 
