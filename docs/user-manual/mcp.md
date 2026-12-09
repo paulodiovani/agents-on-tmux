@@ -78,6 +78,13 @@ User scope, in `~/.omp/agent/mcp.json` (project scope: `.omp/mcp.json`; see [omp
 
 Or add it with `/mcp add` in a session. omp also imports MCP servers configured for other agents, such as Claude Code, so an existing `aot` entry there works too. Run `/mcp reload` in a running session to pick up changes.
 
+AOT identifies each agent by its own window, so each omp instance must run its own MCP servers instead of sharing them through omp's background daemon. Turn sharing off in `~/.omp/agent/config.yml`, then restart running omp instances:
+
+```yaml
+mcp:
+  shared: false
+```
+
 #### Pi
 
 User scope, in `~/.pi/agent/mcp.json` (project scope: `.pi/mcp.json`):
@@ -137,7 +144,7 @@ Prompts sent with `send_prompt` and `reply_prompt` are signed with the sender's 
 
 The receiving agent knows who sent the prompt and, when a reply is needed, answers with `reply_prompt` using that index. Not every prompt needs a reply.
 
-Sending and replying to prompts requires AOT to identify the sending agent, which works when the agent starts `aot mcp` itself, from its own window. For OpenCode, see its configuration above.
+Sending and replying to prompts requires AOT to identify the sending agent, which works when the agent starts `aot mcp` itself, from its own window. For OpenCode and omp, see their configuration above.
 
 ### Multiple AOT instances
 
@@ -150,6 +157,6 @@ All AOT instances share the same session, so a single MCP server is enough: the 
 | `AOT MCP not running (no server at ...)`      | AOT is not running. Start AOT, then reconnect the agent's MCP server.                         |
 | `AOT closed the connection (did AOT exit?)`   | AOT exited or was restarted after the agent connected. Reconnect the agent's MCP server.      |
 | `You are not running inside AOT, ...`         | The agent was not started in a window of the AOT session, so it cannot be identified.         |
-| `Failed to identify your own window: ...`     | The agent's MCP server runs outside its window. For OpenCode, which also fails to connect at start in this case, run it standalone (see [OpenCode](#opencode)). |
+| `Failed to identify your own window: ...`     | The agent's MCP server runs outside its window. For OpenCode, which also fails to connect at start in this case, run it standalone (see [OpenCode](#opencode)); for omp, turn off `mcp.shared` (see [omp](#omp)). |
 
 Run AOT with `--debug` to log MCP server activity to the AOT log file.
