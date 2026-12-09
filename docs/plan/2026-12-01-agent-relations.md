@@ -20,7 +20,7 @@ tmux `renumber-windows on`, closing a window shifts every index after it).
 | 1. Stable window ids and `id` targets                       | #68   | ✅ Done (2026-12-08) | #100 |
 | 2. Relations, message header and target-free `reply_prompt` |       | ✅ Done (2026-12-08) | #102 |
 | 2.1 Reply envelope points at `send_prompt`                  |       | ✅ Done | #106 |
-| 3. Kill tools                                               | #92   | 🔍 In review | #111 |
+| 3. Kill tools                                               | #92   | ✅ Done (2026-12-09) | #111 |
 | 4. Tool access list                                         | #93   | ⬜ To do |     |
 
 Status: ⬜ To do, 🚧 In progress, 🔍 In review, ✅ Done (date). Each task's PR
