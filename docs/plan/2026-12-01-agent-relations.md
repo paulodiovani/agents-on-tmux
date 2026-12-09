@@ -35,7 +35,7 @@ that.
   with their window. AOT keeps no relation state of its own and needs no
   pruning.
   - `@aot_created_by`: stable id of the window whose agent created this one,
-    its parent (named `@aot_parent` until task 2.1's follow-up).
+    its parent.
   - `@aot_prompted_by`: stable id of the last agent that prompted this one.
     Only the last sender is kept: an agent answers one prompt at a time.
 - **Windows have two references.** The index is what the user sees and types
