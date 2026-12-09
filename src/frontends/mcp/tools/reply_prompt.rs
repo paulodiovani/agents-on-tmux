@@ -127,8 +127,7 @@ mod tests {
         tmux.expect_paste_buffer()
             .withf(|id, text| {
                 id == "@15"
-                    && text
-                        == "<aot-message from=\"@12\" name=\"me\" type=\"reply\" reply-with=\"send_prompt\" reply-to=\"@12\">\nhello\n</aot-message>"
+                    && text == "<aot from=\"@12 me\" reply-with=\"send_prompt\">\nhello\n</aot>"
             })
             .times(1)
             .return_once(|_, _| Ok(()));

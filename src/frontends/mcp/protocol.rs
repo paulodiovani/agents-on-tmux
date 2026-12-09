@@ -11,7 +11,7 @@ pub trait Protocol {
     fn handle(&self, line: &str, context: &CallContext) -> Option<String>;
 }
 
-const INSTRUCTIONS: &str = "AOT orchestrates windows and AI coding agents. A window is a terminal running a shell or a command; an agent is a window running an AI coding agent. Windows and agents have an id (e.g. @9) that stays the same and an index (e.g. 3) that can change when windows move. Prompts from other agents arrive in an <aot-message> header with the sender's id (from) and name.";
+const INSTRUCTIONS: &str = "AOT orchestrates windows and AI coding agents. A window is a terminal running a shell or a command; an agent is a window running an AI coding agent. Windows and agents have an id (e.g. @9) that stays the same and an index (e.g. 3) that can change when windows move. Prompts from other agents arrive in an <aot> header with the sender's id and name (from) and the tool to answer with (reply-with); answers go through that tool.";
 const INVALID_PARAMS: i64 = -32602;
 const INVALID_REQUEST: i64 = -32600;
 const LATEST_LEGACY_VERSION: &str = "2025-11-25";

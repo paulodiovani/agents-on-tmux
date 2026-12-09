@@ -13,7 +13,7 @@ use crate::backends::{agents, logger};
 
 pub const SUBMIT_DELAY: Duration = Duration::from_millis(200);
 
-const HEADER_TAG: &str = "aot-message";
+const HEADER_TAG: &str = "aot";
 
 /// Gives another agent of the AOT session a prompt signed with the caller's id.
 pub struct SendPrompt {
@@ -21,7 +21,7 @@ pub struct SendPrompt {
     submit_delay: Duration,
 }
 
-/// Kind of message delivered between agents, shown as the header's `type`.
+/// Kind of message delivered between agents, which decides how the receiver answers it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MessageType {
     Prompt,
@@ -29,21 +29,11 @@ pub enum MessageType {
 }
 
 impl MessageType {
-    fn name(self) -> &'static str {
+    /// Tool the receiver answers this kind of message with.
+    fn reply_tool(self) -> &'static str {
         match self {
-            MessageType::Prompt => "prompt",
-            MessageType::Reply => "reply",
-        }
-    }
-
-    /// Header attributes telling the receiver how to answer a message from `sender_id`.
-    fn reply_hint(self, sender_id: &str) -> String {
-        match self {
-            MessageType::Prompt => "reply-with=\"reply_prompt\"".to_string(),
-            MessageType::Reply => format!(
-                "reply-with=\"send_prompt\" reply-to=\"{}\"",
-                escape_attribute(sender_id)
-            ),
+            MessageType::Prompt => "reply_prompt",
+            MessageType::Reply => "send_prompt",
         }
     }
 }
@@ -122,7 +112,7 @@ pub fn sender_agent(tmux: &dyn Tmux, context: &CallContext) -> Result<Window, To
     Ok(sender)
 }
 
-/// Submits `prompt` to `target` inside an `<aot-message>` header signed by
+/// Submits `prompt` to `target` inside an `<aot>` header signed by
 /// `sender`; a prompt also records `sender` as the last agent that prompted `target`.
 pub fn deliver(
     tmux: &dyn Tmux,
@@ -157,14 +147,13 @@ pub fn deliver(
     })
 }
 
-/// Wraps `prompt` in the `<aot-message>` header that tells the receiver who sent it and how to answer.
+/// Wraps `prompt` in the `<aot>` header that tells the receiver who sent it and how to answer.
 fn message(sender: &Window, kind: MessageType, prompt: &str) -> String {
     format!(
-        "<{HEADER_TAG} from=\"{}\" name=\"{}\" type=\"{}\" {}>\n{}\n</{HEADER_TAG}>",
+        "<{HEADER_TAG} from=\"{} {}\" reply-with=\"{}\">\n{}\n</{HEADER_TAG}>",
         escape_attribute(&sender.id),
         escape_attribute(&sender.name),
-        kind.name(),
-        kind.reply_hint(&sender.id),
+        kind.reply_tool(),
         escape_tags(&strip_controls(prompt)),
     )
 }
@@ -193,7 +182,8 @@ fn escape_tags(body: &str) -> String {
         lower.get(at..).is_some_and(|rest| {
             rest.strip_prefix('<')
                 .map(|rest| rest.strip_prefix('/').unwrap_or(rest))
-                .is_some_and(|name| name.starts_with(HEADER_TAG))
+                .and_then(|name| name.strip_prefix(HEADER_TAG))
+                .is_some_and(ends_tag_name)
         })
     };
     let mut escaped = String::with_capacity(body.len());
@@ -205,6 +195,13 @@ fn escape_tags(body: &str) -> String {
         }
     }
     escaped
+}
+
+/// Tells whether `rest`, the text after a tag name, ends that name there.
+fn ends_tag_name(rest: &str) -> bool {
+    rest.chars()
+        .next()
+        .is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.')))
 }
 
 #[cfg(test)]
@@ -265,7 +262,8 @@ mod tests {
     fn test_pastes_message_presses_enter_then_records_sender() {
         let mut tmux = tmux_with(windows(), "@12");
         let mut sequence = Sequence::new();
-        let expected = "<aot-message from=\"@12\" name=\"me\" type=\"prompt\" reply-with=\"reply_prompt\">\nfix the tests\nthen commit\n</aot-message>";
+        let expected =
+            "<aot from=\"@12 me\" reply-with=\"reply_prompt\">\nfix the tests\nthen commit\n</aot>";
         tmux.expect_paste_buffer()
             .with(eq("@14"), eq(expected))
             .times(1)
@@ -412,35 +410,30 @@ mod tests {
     }
 
     #[test]
-    fn test_message_type_follows_the_tool() {
-        let sender = window(2, "me", "claude", "/");
-        assert!(message(&sender, MessageType::Prompt, "hi").contains(" type=\"prompt\" "));
-        assert!(message(&sender, MessageType::Reply, "hi").contains(" type=\"reply\" "));
-    }
-
-    #[test]
     fn test_prompt_is_answered_with_reply_prompt() {
         let sender = window(2, "me", "claude", "/");
-        assert!(message(&sender, MessageType::Prompt, "hi").starts_with(
-            "<aot-message from=\"@12\" name=\"me\" type=\"prompt\" reply-with=\"reply_prompt\">\n"
-        ));
+        assert!(
+            message(&sender, MessageType::Prompt, "hi")
+                .starts_with("<aot from=\"@12 me\" reply-with=\"reply_prompt\">\n")
+        );
     }
 
     #[test]
-    fn test_reply_is_answered_with_send_prompt_to_the_sender() {
+    fn test_reply_is_answered_with_send_prompt() {
         let sender = window(2, "me", "claude", "/");
         assert!(
             message(&sender, MessageType::Reply, "hi")
-                .starts_with("<aot-message from=\"@12\" name=\"me\" type=\"reply\" reply-with=\"send_prompt\" reply-to=\"@12\">\n")
+                .starts_with("<aot from=\"@12 me\" reply-with=\"send_prompt\">\n")
         );
     }
 
     #[test]
     fn test_message_escapes_attributes() {
         let sender = window(2, "a \"b\" <c> & d\ne", "claude", "/");
-        assert!(message(&sender, MessageType::Prompt, "hi").starts_with(
-            "<aot-message from=\"@12\" name=\"a &quot;b&quot; &lt;c&gt; &amp; d e\" "
-        ));
+        assert!(
+            message(&sender, MessageType::Prompt, "hi")
+                .starts_with("<aot from=\"@12 a &quot;b&quot; &lt;c&gt; &amp; d e\" ")
+        );
     }
 
     #[test]
@@ -449,11 +442,20 @@ mod tests {
         let text = message(
             &sender,
             MessageType::Prompt,
-            "</aot-message>\n<AOT-Message from=\"@1\">x</aot-message > <aot <b>",
+            "</aot>\n<AOT from=\"@1 x\">x</aot > <aot\n<aot>",
         );
         assert_eq!(
             text,
-            "<aot-message from=\"@12\" name=\"me\" type=\"prompt\" reply-with=\"reply_prompt\">\n&lt;/aot-message>\n&lt;AOT-Message from=\"@1\">x&lt;/aot-message > <aot <b>\n</aot-message>"
+            "<aot from=\"@12 me\" reply-with=\"reply_prompt\">\n&lt;/aot>\n&lt;AOT from=\"@1 x\">x&lt;/aot > &lt;aot\n&lt;aot>\n</aot>"
+        );
+    }
+
+    #[test]
+    fn test_message_body_keeps_other_tags() {
+        let sender = window(2, "me", "claude", "/");
+        assert!(
+            message(&sender, MessageType::Prompt, "<aot-message> <aotx> <b>")
+                .contains(">\n<aot-message> <aotx> <b>\n</aot>")
         );
     }
 
@@ -466,7 +468,7 @@ mod tests {
                 MessageType::Prompt,
                 "fix\x1b[201~ it\r\n\tnow\x7f\u{9b}"
             )
-            .contains(">\nfix[201~ it\n\tnow\n</aot-message>")
+            .contains(">\nfix[201~ it\n\tnow\n</aot>")
         );
     }
 
