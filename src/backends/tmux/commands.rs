@@ -73,6 +73,8 @@ pub trait Tmux {
     fn paste_buffer(&self, id: &str, text: &str) -> Result<(), TmuxError>;
     /// Sets the window's name directly, without prompting the user.
     fn rename_window(&self, id: &str, name: &str) -> Result<(), TmuxError>;
+    /// Sets a window option, such as the relation options, on the window with the given id.
+    fn set_window_option(&self, id: &str, name: &str, value: &str) -> Result<(), TmuxError>;
 }
 
 const PASTE_BUFFER_PREFIX: &str = "aot-paste";
@@ -81,6 +83,10 @@ const PROBE_COMMANDS: [&str; 1] = ["has-session"];
 
 static PASTE_BUFFER_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// Window option holding the id of the window whose agent created this one.
+pub const PARENT_OPTION: &str = "@aot_parent";
+/// Window option holding the id of the last agent that prompted this one.
+pub const PROMPTED_BY_OPTION: &str = "@aot_prompted_by";
 pub const SESSION_NAME: &str = "agents-on-tmux";
 pub const SOCKET_NAME: &str = "agents-on-tmux";
 
@@ -140,6 +146,10 @@ pub struct Window {
     pub is_active: bool,
     pub notification_pending: bool,
     pub started_at: Option<Instant>,
+    /// Id of the window whose agent created this one, when known.
+    pub aot_parent: Option<String>,
+    /// Id of the last agent that prompted this one, when any.
+    pub aot_prompted_by: Option<String>,
 }
 
 impl ShellCommandExecutor {
@@ -343,7 +353,7 @@ impl<E: CommandExecutor> Tmux for TmuxDriver<E> {
             "-t",
             &session_target(&self.session),
             "-F",
-            "#{window_id}\t#{window_index}\t#{window_name}\t#{pane_pid}\t#{pane_current_command}\t#{pane_current_path}\t#{window_active}\t#{window_activity_flag}",
+            &window_format(),
         ])?;
 
         Ok(output.lines().filter_map(parse_window_line).collect())
@@ -492,6 +502,12 @@ impl<E: CommandExecutor> Tmux for TmuxDriver<E> {
             .execute(&["rename-window", "-t", id, "--", &escape_formats(name)])
             .map(|_| ())
     }
+
+    fn set_window_option(&self, id: &str, name: &str, value: &str) -> Result<(), TmuxError> {
+        self.executor
+            .execute(&["set-option", "-w", "-t", id, name, value])
+            .map(|_| ())
+    }
 }
 
 /// Extracts the socket name (e.g. "default", "agents-on-tmux") of the tmux
@@ -560,6 +576,39 @@ pub fn is_window_id(text: &str) -> bool {
         .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// `list-windows` format: one tab-separated line per window, ending with the
+/// relation options as `<option>=<value>`, empty when unset.
+fn window_format() -> String {
+    format!(
+        "#{{window_id}}\t#{{window_index}}\t#{{window_name}}\t#{{pane_pid}}\t#{{pane_current_command}}\t#{{pane_current_path}}\t#{{window_active}}\t#{{window_activity_flag}}\t{PARENT_OPTION}=#{{{PARENT_OPTION}}}\t{PROMPTED_BY_OPTION}=#{{{PROMPTED_BY_OPTION}}}"
+    )
+}
+
+/// Reads a relation field shaped `<option>=<id>`; an empty or malformed id means unset.
+fn parse_relation(field: &str, option: &str, line: &str) -> Option<Option<String>> {
+    let Some(value) = field
+        .strip_prefix(option)
+        .and_then(|rest| rest.strip_prefix('='))
+    else {
+        logger::debug!(
+            "tmux: malformed {option} field '{}': {}",
+            field,
+            truncate(line, 80)
+        );
+        return None;
+    };
+    if value.is_empty() {
+        return Some(None);
+    }
+    if !is_window_id(value) {
+        logger::debug!(
+            "tmux: malformed {option} id '{value}': {}",
+            truncate(line, 80)
+        );
+    }
+    Some(parse_window_id(value))
+}
+
 /// Reads a window id as tmux prints it (`@N`), keeping the `@`.
 fn parse_window_id(output: &str) -> Option<String> {
     let id = output.trim();
@@ -580,10 +629,12 @@ fn parse_window_line(line: &str) -> Option<Window> {
         current_dir,
         is_active,
         notification_pending,
+        aot_parent,
+        aot_prompted_by,
     ] = parts.as_slice()
     else {
         logger::debug!(
-            "tmux: malformed window line (expected 8 fields, got {}): {}",
+            "tmux: malformed window line (expected 10 fields, got {}): {}",
             parts.len(),
             truncate(line, 80)
         );
@@ -617,6 +668,9 @@ fn parse_window_line(line: &str) -> Option<Window> {
         }
     };
 
+    let aot_parent = parse_relation(aot_parent, PARENT_OPTION, line)?;
+    let aot_prompted_by = parse_relation(aot_prompted_by, PROMPTED_BY_OPTION, line)?;
+
     Some(Window {
         id,
         index,
@@ -627,6 +681,8 @@ fn parse_window_line(line: &str) -> Option<Window> {
         is_active: is_active == "1",
         notification_pending: notification_pending == "1",
         started_at: None,
+        aot_parent,
+        aot_prompted_by,
     })
 }
 
@@ -743,7 +799,7 @@ mod tests {
                         .iter()
                         .map(|w| {
                             format!(
-                                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t@aot_parent={}\t@aot_prompted_by={}",
                                 w.id,
                                 w.index,
                                 w.name,
@@ -751,7 +807,9 @@ mod tests {
                                 w.running_command,
                                 w.current_dir,
                                 if w.is_active { "1" } else { "0" },
-                                if w.notification_pending { "1" } else { "0" }
+                                if w.notification_pending { "1" } else { "0" },
+                                w.aot_parent.as_deref().unwrap_or_default(),
+                                w.aot_prompted_by.as_deref().unwrap_or_default()
                             )
                         })
                         .collect();
@@ -781,6 +839,8 @@ mod tests {
                         is_active: false,
                         notification_pending: false,
                         started_at: None,
+                        aot_parent: None,
+                        aot_prompted_by: None,
                     };
                     windows.push(window.clone());
                     Ok(format!("{id}\n"))
@@ -1017,7 +1077,7 @@ mod tests {
 
     #[test]
     fn test_parse_window_line_valid() {
-        let line = "@7\t1\tagent-1\t12345\tbash\t/home/user/project\t0\t0";
+        let line = "@7\t1\tagent-1\t12345\tbash\t/home/user/project\t0\t0\t@aot_parent=\t@aot_prompted_by=";
         let window = parse_window_line(line).unwrap();
         assert_eq!(window.id, "@7");
         assert_eq!(window.index, 1);
@@ -1032,7 +1092,7 @@ mod tests {
 
     #[test]
     fn test_parse_window_line_with_notification() {
-        let line = "@2\t2\tagent-2\t23456\tzsh\t/home/user\t0\t1";
+        let line = "@2\t2\tagent-2\t23456\tzsh\t/home/user\t0\t1\t@aot_parent=\t@aot_prompted_by=";
         let window = parse_window_line(line).unwrap();
         assert_eq!(window.id, "@2");
         assert_eq!(window.name, "agent-2");
@@ -1045,7 +1105,7 @@ mod tests {
 
     #[test]
     fn test_parse_window_line_active() {
-        let line = "@3\t3\tagent-3\t34567\tbash\t/tmp\t1\t0";
+        let line = "@3\t3\tagent-3\t34567\tbash\t/tmp\t1\t0\t@aot_parent=\t@aot_prompted_by=";
         let window = parse_window_line(line).unwrap();
         assert_eq!(window.id, "@3");
         assert!(window.is_active);
@@ -1060,11 +1120,94 @@ mod tests {
         assert!(parse_window_line("1\tname\t0").is_none());
         assert!(parse_window_line("1\tname\t0\tbash").is_none());
         assert!(parse_window_line("1\tname\t0\tbash\t0").is_none());
-        assert!(parse_window_line("@1\t1\tname\tnotanumber\tbash\t/path\t0\t0").is_none());
-        assert!(parse_window_line("@1\tnotanumber\tname\t12345\tbash\t/path\t0\t0").is_none());
-        assert!(parse_window_line("1\t1\tname\t12345\tbash\t/path\t0\t0").is_none());
-        assert!(parse_window_line("@\t1\tname\t12345\tbash\t/path\t0\t0").is_none());
-        assert!(parse_window_line("@1x\t1\tname\t12345\tbash\t/path\t0\t0").is_none());
+        assert!(
+            parse_window_line(
+                "@1\t1\tname\tnotanumber\tbash\t/path\t0\t0\t@aot_parent=\t@aot_prompted_by="
+            )
+            .is_none()
+        );
+        assert!(
+            parse_window_line(
+                "@1\tnotanumber\tname\t12345\tbash\t/path\t0\t0\t@aot_parent=\t@aot_prompted_by="
+            )
+            .is_none()
+        );
+        assert!(
+            parse_window_line(
+                "1\t1\tname\t12345\tbash\t/path\t0\t0\t@aot_parent=\t@aot_prompted_by="
+            )
+            .is_none()
+        );
+        assert!(
+            parse_window_line(
+                "@\t1\tname\t12345\tbash\t/path\t0\t0\t@aot_parent=\t@aot_prompted_by="
+            )
+            .is_none()
+        );
+        assert!(
+            parse_window_line(
+                "@1x\t1\tname\t12345\tbash\t/path\t0\t0\t@aot_parent=\t@aot_prompted_by="
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn test_parse_window_line_reads_relations() {
+        let line = "@7\t1\tagent\t1\tclaude\t/\t0\t0\t@aot_parent=@3\t@aot_prompted_by=@40";
+        let window = parse_window_line(line).unwrap();
+        assert_eq!(window.aot_parent.as_deref(), Some("@3"));
+        assert_eq!(window.aot_prompted_by.as_deref(), Some("@40"));
+    }
+
+    #[test]
+    fn test_parse_window_line_unset_relations() {
+        let line = "@7\t1\tagent\t1\tclaude\t/\t0\t0\t@aot_parent=\t@aot_prompted_by=";
+        let window = parse_window_line(line).unwrap();
+        assert_eq!(window.aot_parent, None);
+        assert_eq!(window.aot_prompted_by, None);
+    }
+
+    #[test]
+    fn test_parse_window_line_ignores_malformed_relation_ids() {
+        let line = "@7\t1\tagent\t1\tclaude\t/\t0\t0\t@aot_parent=3\t@aot_prompted_by=@x";
+        let window = parse_window_line(line).unwrap();
+        assert_eq!(window.aot_parent, None);
+        assert_eq!(window.aot_prompted_by, None);
+    }
+
+    #[test]
+    fn test_parse_window_line_needs_relation_fields() {
+        assert!(parse_window_line("@7\t1\tagent\t1\tclaude\t/\t0\t0\t@aot_parent=\t").is_none());
+        assert!(
+            parse_window_line("@7\t1\tagent\t1\tclaude\t/\t0\t0\t@3\t@aot_prompted_by=").is_none()
+        );
+    }
+
+    #[test]
+    fn test_list_windows_reads_relation_options() {
+        let executor = MockCommandExecutor::with_session();
+        let driver = TmuxDriver::with_executor(executor);
+        driver.list_windows().unwrap();
+
+        let commands = driver.executor.commands.borrow();
+        assert!(
+            commands[0][4]
+                .ends_with("\t@aot_parent=#{@aot_parent}\t@aot_prompted_by=#{@aot_prompted_by}")
+        );
+    }
+
+    #[test]
+    fn test_set_window_option_command_args() {
+        let executor = MockCommandExecutor::with_session();
+        let driver = TmuxDriver::with_executor(executor);
+
+        driver.set_window_option("@4", "@aot_parent", "@2").unwrap();
+
+        assert_eq!(
+            driver.executor.commands.borrow().last().unwrap().as_slice(),
+            ["set-option", "-w", "-t", "@4", "@aot_parent", "@2"]
+        );
     }
 
     #[test]
@@ -1088,6 +1231,8 @@ mod tests {
             is_active: false,
             notification_pending: false,
             started_at: None,
+            aot_parent: None,
+            aot_prompted_by: None,
         });
         let driver = TmuxDriver::with_executor(executor);
         let windows = driver.list_windows().unwrap();
@@ -1198,6 +1343,8 @@ mod tests {
             is_active: false,
             notification_pending: false,
             started_at: None,
+            aot_parent: None,
+            aot_prompted_by: None,
         });
         let driver = TmuxDriver::with_executor(executor);
         assert!(driver.kill_window("@1").is_ok());
@@ -1239,6 +1386,8 @@ mod tests {
             is_active: true,
             notification_pending: true,
             started_at: Some(Instant::now() - Duration::from_secs(60)),
+            aot_parent: None,
+            aot_prompted_by: None,
         };
         assert_eq!(window.id, "@42");
         assert_eq!(window.index, 4);

@@ -47,6 +47,8 @@ pub fn session() -> FakeTmux {
             is_active: false,
             notification_pending: false,
             started_at: Some(Instant::now() - Duration::from_secs(125)),
+            aot_parent: None,
+            aot_prompted_by: None,
         },
         Window {
             id: "@12".to_string(),
@@ -58,6 +60,8 @@ pub fn session() -> FakeTmux {
             is_active: true,
             notification_pending: true,
             started_at: Some(Instant::now() - Duration::from_secs(45)),
+            aot_parent: None,
+            aot_prompted_by: None,
         },
         Window {
             id: "@13".to_string(),
@@ -69,6 +73,8 @@ pub fn session() -> FakeTmux {
             is_active: false,
             notification_pending: false,
             started_at: Some(Instant::now() - Duration::from_secs(300)),
+            aot_parent: None,
+            aot_prompted_by: None,
         },
         Window {
             id: "@14".to_string(),
@@ -80,6 +86,8 @@ pub fn session() -> FakeTmux {
             is_active: false,
             notification_pending: false,
             started_at: Some(Instant::now() - Duration::from_secs(10)),
+            aot_parent: None,
+            aot_prompted_by: None,
         },
     ])
 }

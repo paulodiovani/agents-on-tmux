@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::tool::{CallContext, Tool, ToolOutput, caller_window, dir_argument, name_argument};
+use super::tool::{
+    CallContext, Tool, ToolOutput, caller_window, dir_argument, name_argument, record_parent,
+};
 use crate::backends::agents::{self, Agent};
 use crate::backends::tmux::{Tmux, TmuxError, Window};
 
@@ -139,6 +141,7 @@ impl Tool for NewAgent {
                 Err(TmuxError::WindowNotFound) => return exited(agent),
                 Err(error) => return ToolOutput::error(format!("Failed to start agent: {error}")),
             };
+        record_parent(self.tmux.as_ref(), context, &window);
         if let Err(error) = self.check_still_running(&window, agent) {
             return error;
         }
@@ -258,11 +261,30 @@ mod tests {
         let mut tmux = MockTmux::new();
         tmux.expect_window_for_pane()
             .with(eq("%2"))
-            .return_once(|_| Ok("@11".into()));
+            .returning(|_| Ok("@11".into()));
         expect_windows(&mut tmux, vec![window(1, "me", "claude", "/"), started()]);
         expect_create(&mut tmux, &["claude", "--resume"]);
+        tmux.expect_set_window_option()
+            .with(eq("@16"), eq("@aot_parent"), eq("@11"))
+            .times(1)
+            .return_once(|_, _, _| Ok(()));
 
         let output = tool(tmux).call(&json!({ "args": ["--resume"] }), &caller("%2"));
+
+        assert!(!output.is_error, "{}", output.text);
+    }
+
+    #[test]
+    fn test_starts_even_when_recording_the_parent_fails() {
+        let mut tmux = MockTmux::new();
+        tmux.expect_window_for_pane()
+            .returning(|_| Ok("@11".into()));
+        expect_windows(&mut tmux, vec![started()]);
+        expect_create(&mut tmux, &["claude"]);
+        tmux.expect_set_window_option()
+            .return_once(|_, _, _| Err(TmuxError::WindowNotFound));
+
+        let output = tool(tmux).call(&json!({ "command": "claude" }), &caller("%2"));
 
         assert!(!output.is_error, "{}", output.text);
     }

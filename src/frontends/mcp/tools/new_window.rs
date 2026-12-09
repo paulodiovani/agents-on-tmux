@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::tool::{CallContext, Tool, ToolOutput, command_argument, dir_argument, name_argument};
+use super::tool::{
+    CallContext, Tool, ToolOutput, command_argument, dir_argument, name_argument, record_parent,
+};
 use crate::backends::tmux::Tmux;
 
 /// Opens a new window in the AOT session, running a shell or a given command.
@@ -52,7 +54,7 @@ impl Tool for NewWindow {
         })
     }
 
-    fn call(&self, arguments: &Value, _context: &CallContext) -> ToolOutput {
+    fn call(&self, arguments: &Value, context: &CallContext) -> ToolOutput {
         let command = match command_argument(arguments) {
             Ok(command) => command,
             Err(error) => return error,
@@ -72,12 +74,15 @@ impl Tool for NewWindow {
             .tmux
             .create_window(name.as_deref(), Some(&dir), command.as_deref(), true)
         {
-            Ok(window) => ToolOutput::json(json!({
+            Ok(window) => {
+                record_parent(self.tmux.as_ref(), context, &window);
+                ToolOutput::json(json!({
                 "id": window.id,
                 "index": window.index,
                 "name": window.name,
                 "current_dir": window.current_dir,
-            })),
+                }))
+            }
             Err(error) => ToolOutput::error(format!("Failed to create window: {error}")),
         }
     }
@@ -119,6 +124,51 @@ mod tests {
             output.structured,
             Some(json!({ "id": "@15", "index": 5, "name": "zsh", "current_dir": dir }))
         );
+    }
+
+    #[test]
+    fn test_records_the_caller_as_parent() {
+        let mut tmux = MockTmux::new();
+        tmux.expect_create_window()
+            .return_once(|_, _, _, _| Ok(window(5, "zsh", "zsh", "/")));
+        tmux.expect_window_for_pane()
+            .with(mockall::predicate::eq("%3"))
+            .return_once(|_| Ok("@12".into()));
+        tmux.expect_set_window_option()
+            .with(
+                mockall::predicate::eq("@15"),
+                mockall::predicate::eq("@aot_parent"),
+                mockall::predicate::eq("@12"),
+            )
+            .times(1)
+            .return_once(|_, _, _| Ok(()));
+
+        let output = tool(tmux).call(
+            &json!({}),
+            &CallContext {
+                pane: Some("%3".into()),
+            },
+        );
+
+        assert!(!output.is_error, "{}", output.text);
+    }
+
+    #[test]
+    fn test_unknown_caller_records_no_parent() {
+        let mut tmux = MockTmux::new();
+        tmux.expect_create_window()
+            .return_once(|_, _, _, _| Ok(window(5, "zsh", "zsh", "/")));
+        tmux.expect_window_for_pane()
+            .return_once(|_| Err(TmuxError::WindowNotFound));
+
+        let output = tool(tmux).call(
+            &json!({}),
+            &CallContext {
+                pane: Some("%3".into()),
+            },
+        );
+
+        assert!(!output.is_error, "{}", output.text);
     }
 
     #[test]
