@@ -1,9 +1,9 @@
-# Agent relations, kill tools and tool access plan
+# Agent relations, kill tools, tool hints and tool access plan
 
 Date: 2026-12-01
 
-Covers #68 (stable window ids), #92 (kill tools) and #93 (tool access list),
-plus a new piece: AOT keeps track of how agents relate to each other. That
+Covers #68 (stable window ids), #92 (kill tools), MCP tool hints and #93 (tool
+access list), plus a new piece: AOT keeps track of how agents relate to each other. That
 state lets AOT:
 
 - limit `kill_agent`/`kill_window` to windows the caller created;
@@ -21,7 +21,8 @@ tmux `renumber-windows on`, closing a window shifts every index after it).
 | 2. Relations, message header and target-free `reply_prompt` |       | ✅ Done (2026-12-08) | #102 |
 | 2.1 Reply envelope points at `send_prompt`                  |       | ✅ Done | #106 |
 | 3. Kill tools                                               | #92   | ✅ Done (2026-12-09) | #111 |
-| 4. Tool access list                                         | #93   | ⬜ To do |     |
+| 4. Tool hints                                               |       | ⬜ To do |     |
+| 5. Tool access list                                         | #93   | ⬜ To do |     |
 
 Status: ⬜ To do, 🚧 In progress, 🔍 In review, ✅ Done (date). Each task's PR
 updates its row. A task is done only after its [review](#review-after-each-task)
@@ -586,7 +587,51 @@ window); unknown caller; target resolution as in task 1.
 Docs: `docs/user-manual/mcp.md` rows and the ownership rule. No changelog
 entry while the MCP server is unreleased.
 
-## Task 4: tool access list (#93)
+## Task 4: tool hints
+
+Clients decide which tools run without asking from the MCP tool annotations.
+Today `tools/list` sends only `readOnlyHint`, and the spec defaults for the
+missing hints (`destructiveHint: true`, `openWorldHint: true`) make every tool
+that changes something look destructive and open-world.
+
+`Tool` trait (`tools/tool.rs`): next to `read_only()`, add defaulted methods,
+each documented as the hint it advertises:
+
+- `destructive()`, default `false`: may delete or overwrite.
+- `idempotent()`, default `false`: a repeated call with the same arguments has
+  no further effect.
+- `open_world()`, default `false`: reaches things outside the AOT session.
+
+`list_tools` (`protocol.rs`) sends all four as `readOnlyHint`,
+`destructiveHint`, `idempotentHint` and `openWorldHint`.
+
+Overrides:
+
+| Tool                            | readOnly | destructive | idempotent | openWorld |
+| ------------------------------- | -------- | ----------- | ---------- | --------- |
+| `list_*`, `read_*`              | true     | false       | false      | false     |
+| `new_window`, `new_agent`       | false    | false       | false      | false     |
+| `rename_window`, `rename_agent` | false    | false       | true       | false     |
+| `send_prompt`, `reply_prompt`   | false    | false       | false      | false     |
+| `send_command`                  | false    | true        | false      | true      |
+| `kill_window`, `kill_agent`     | false    | true        | true       | false     |
+
+- `send_command` runs any shell command, so it can delete data and reach the
+  network.
+- `send_prompt`/`reply_prompt` only add a prompt; what the receiving agent does
+  is up to its own permissions.
+- `kill_*` is idempotent: a second call on the same id has no further effect,
+  even though it fails.
+
+Tests: `tools/list` returns the four hints (update
+`test_tools_list_returns_registered_tools`); each tool's hints match the
+table.
+
+Docs: `docs/user-manual/mcp.md` notes which tools are marked destructive, so
+users know which ones their agent asks about. No changelog entry while the MCP
+server is unreleased.
+
+## Task 5: tool access list (#93)
 
 Config (`src/backends/config.rs`) and CLI (`src/main.rs`):
 
@@ -620,9 +665,9 @@ agents can use."
 ## Order and PRs
 
 Each task produces a single branch and PR, stacked: task 1 branches from
-`main`, each later task from the previous task's branch. Task 4 does not
+`main`, each later task from the previous task's branch. Tasks 4 and 5 do not
 depend on the others and can move up the stack.
-Each PR closes its issue (#68, none, #92, #93) and has a manual How to test
+Each PR closes its issue (#68, none, #92, none, #93) and has a manual How to test
 section, including a check of the new schemas with several agents. Each
 task's PR is opened as soon as its code is committed, then the task goes
 through the [review](#review-after-each-task); the next task starts only once
