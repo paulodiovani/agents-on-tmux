@@ -36,6 +36,14 @@ impl Tool for KillWindow {
         target_schema(self.kind, json!({}), &[])
     }
 
+    fn destructive(&self) -> bool {
+        true
+    }
+
+    fn idempotent(&self) -> bool {
+        true
+    }
+
     fn call(&self, arguments: &Value, context: &CallContext) -> ToolOutput {
         let window = match kill_target(self.tmux.as_ref(), arguments, context, self.kind) {
             Ok(window) => window,

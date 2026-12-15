@@ -90,7 +90,12 @@ impl McpHandler {
                     "name": tool.name(),
                     "description": tool.description(),
                     "inputSchema": tool.input_schema(),
-                    "annotations": { "readOnlyHint": tool.read_only() },
+                    "annotations": {
+                        "readOnlyHint": tool.read_only(),
+                        "destructiveHint": tool.destructive(),
+                        "idempotentHint": tool.idempotent(),
+                        "openWorldHint": tool.open_world(),
+                    },
                 })
             })
             .collect();
@@ -323,6 +328,44 @@ mod tests {
         }
     }
 
+    struct HintedTool {
+        hints: [bool; 4],
+    }
+
+    impl Tool for HintedTool {
+        fn name(&self) -> &'static str {
+            "hinted"
+        }
+
+        fn description(&self) -> &'static str {
+            "Has hints"
+        }
+
+        fn input_schema(&self) -> Value {
+            json!({ "type": "object" })
+        }
+
+        fn read_only(&self) -> bool {
+            self.hints[0]
+        }
+
+        fn destructive(&self) -> bool {
+            self.hints[1]
+        }
+
+        fn idempotent(&self) -> bool {
+            self.hints[2]
+        }
+
+        fn open_world(&self) -> bool {
+            self.hints[3]
+        }
+
+        fn call(&self, _arguments: &Value, _context: &CallContext) -> ToolOutput {
+            ToolOutput::text("")
+        }
+    }
+
     fn handler() -> McpHandler {
         McpHandler::new(vec![Box::new(EchoTool)])
     }
@@ -469,9 +512,44 @@ mod tests {
                 "name": "echo",
                 "description": "Echoes the arguments",
                 "inputSchema": { "type": "object" },
-                "annotations": { "readOnlyHint": false },
+                "annotations": {
+                    "readOnlyHint": false,
+                    "destructiveHint": false,
+                    "idempotentHint": false,
+                    "openWorldHint": false,
+                },
             }])
         );
+    }
+
+    #[test]
+    fn test_tools_list_sends_each_hint() {
+        for (position, hint) in [
+            "readOnlyHint",
+            "destructiveHint",
+            "idempotentHint",
+            "openWorldHint",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut hints = [false; 4];
+            hints[position] = true;
+            let handler = McpHandler::new(vec![Box::new(HintedTool { hints })]);
+            let response = reply(
+                &handler,
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+            );
+            let annotations = &response["result"]["tools"][0]["annotations"];
+            for other in [
+                "readOnlyHint",
+                "destructiveHint",
+                "idempotentHint",
+                "openWorldHint",
+            ] {
+                assert_eq!(annotations[other], other == hint, "{hint}: {other}");
+            }
+        }
     }
 
     #[test]

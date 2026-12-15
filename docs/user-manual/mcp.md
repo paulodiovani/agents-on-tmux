@@ -142,6 +142,7 @@ Notes:
 - Agents cannot send commands or prompts to their own window.
 - Agents end only the windows and agents they created.
 - `new_window`, `new_agent`, `rename_window` and `rename_agent` return the window's id and index.
+- Each tool tells the agent how risky it is, and agents use that to decide which tools need your approval. `list_*` and `read_*` are marked read-only; `send_command`, `kill_window` and `kill_agent` are marked destructive, and `send_command` also reaches outside the AOT session, since it can run any command.
 
 ### Prompts between agents
 

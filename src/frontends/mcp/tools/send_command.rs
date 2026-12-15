@@ -44,6 +44,14 @@ impl Tool for SendCommand {
         )
     }
 
+    fn destructive(&self) -> bool {
+        true
+    }
+
+    fn open_world(&self) -> bool {
+        true
+    }
+
     fn call(&self, arguments: &Value, context: &CallContext) -> ToolOutput {
         let command = match command_line(arguments) {
             Ok(command) => command,

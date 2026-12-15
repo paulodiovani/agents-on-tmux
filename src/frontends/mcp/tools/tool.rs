@@ -17,6 +17,18 @@ pub trait Tool: Send + Sync {
     fn read_only(&self) -> bool {
         false
     }
+    /// Whether the tool may delete or overwrite something, advertised to clients as a destructive hint.
+    fn destructive(&self) -> bool {
+        false
+    }
+    /// Whether a repeated call with the same arguments has no further effect, advertised to clients as an idempotent hint.
+    fn idempotent(&self) -> bool {
+        false
+    }
+    /// Whether the tool reaches things outside the AOT session, advertised to clients as an open-world hint.
+    fn open_world(&self) -> bool {
+        false
+    }
     /// Runs the tool for the given arguments on behalf of the calling connection.
     fn call(&self, arguments: &Value, context: &CallContext) -> ToolOutput;
 }
