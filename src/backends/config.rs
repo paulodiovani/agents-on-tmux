@@ -17,6 +17,8 @@ pub enum ConfigError {
     ReadError(#[from] std::io::Error),
     #[error("failed to parse config file: {0}")]
     ParseError(#[from] toml::de::Error),
+    #[error("unknown MCP tool in mcp_disabled_tools: {0} (known tools: {1})")]
+    UnknownMcpTool(String, String),
 }
 
 /// Application configuration options
@@ -35,6 +37,10 @@ pub struct Config {
     pub font_awesome: Option<bool>,
     #[serde(default)]
     pub debug: Option<bool>,
+    #[serde(default)]
+    pub mcp_disabled_tools: Option<Vec<String>>,
+    #[serde(default)]
+    pub mcp_read_only: Option<bool>,
     #[serde(skip)]
     pub tmux_env: Option<String>,
     #[serde(skip)]
@@ -67,8 +73,23 @@ impl Config {
             nerd_font: other.nerd_font.or(self.nerd_font),
             font_awesome: other.font_awesome.or(self.font_awesome),
             debug: other.debug.or(self.debug),
+            mcp_disabled_tools: other.mcp_disabled_tools.or(self.mcp_disabled_tools),
+            mcp_read_only: other.mcp_read_only.or(self.mcp_read_only),
             tmux_env: other.tmux_env.or(self.tmux_env),
             tui_pane: other.tui_pane.or(self.tui_pane),
+        }
+    }
+
+    /// Checks that every tool in `mcp_disabled_tools` is one of `known`, the MCP tools AOT serves.
+    pub fn check_mcp_disabled_tools(&self, known: &[&str]) -> Result<(), ConfigError> {
+        let unknown = self
+            .mcp_disabled_tools
+            .iter()
+            .flatten()
+            .find(|name| !known.contains(&name.as_str()));
+        match unknown {
+            Some(name) => Err(ConfigError::UnknownMcpTool(name.clone(), known.join(", "))),
+            None => Ok(()),
         }
     }
 
@@ -113,6 +134,8 @@ mod tests {
             font_awesome: None,
             debug: Some(false),
             tui_width: Some(20),
+            mcp_disabled_tools: None,
+            mcp_read_only: None,
             tmux_env: None,
             tui_pane: None,
         };
@@ -123,6 +146,8 @@ mod tests {
             font_awesome: None,
             debug: Some(true),
             tui_width: Some(50),
+            mcp_disabled_tools: None,
+            mcp_read_only: None,
             tmux_env: None,
             tui_pane: None,
         };
@@ -144,6 +169,8 @@ mod tests {
             font_awesome: Some(true),
             debug: Some(true),
             tui_width: Some(50),
+            mcp_disabled_tools: None,
+            mcp_read_only: None,
             tmux_env: None,
             tui_pane: None,
         };
@@ -216,6 +243,69 @@ mod tests {
     fn test_parse_rejects_env_only_fields() {
         assert!(toml::from_str::<Config>("tmux_env = \"/tmp/x,1,0\"\n").is_err());
         assert!(toml::from_str::<Config>("tui_pane = \"%1\"\n").is_err());
+    }
+
+    #[test]
+    fn test_parse_mcp_access_settings() {
+        let config: Config = toml::from_str(
+            "mcp_disabled_tools = [\"send_command\", \"kill_agent\"]\nmcp_read_only = true\n",
+        )
+        .unwrap();
+        assert_eq!(
+            config.mcp_disabled_tools,
+            Some(vec!["send_command".to_string(), "kill_agent".to_string()])
+        );
+        assert_eq!(config.mcp_read_only, Some(true));
+    }
+
+    #[test]
+    fn test_merge_mcp_access_settings() {
+        let base = Config {
+            mcp_disabled_tools: Some(vec!["send_command".to_string()]),
+            mcp_read_only: Some(true),
+            ..Default::default()
+        };
+        let kept = base.clone().merge(Config::default());
+        assert_eq!(kept.mcp_disabled_tools, base.mcp_disabled_tools);
+        assert_eq!(kept.mcp_read_only, Some(true));
+
+        let other = Config {
+            mcp_disabled_tools: Some(Vec::new()),
+            mcp_read_only: Some(false),
+            ..Default::default()
+        };
+        let overridden = base.merge(other);
+        assert_eq!(overridden.mcp_disabled_tools, Some(Vec::new()));
+        assert_eq!(overridden.mcp_read_only, Some(false));
+    }
+
+    #[test]
+    fn test_check_mcp_disabled_tools_accepts_known_names() {
+        let config = Config {
+            mcp_disabled_tools: Some(vec!["send_command".to_string()]),
+            ..Default::default()
+        };
+        assert!(
+            config
+                .check_mcp_disabled_tools(&["send_command", "kill_agent"])
+                .is_ok()
+        );
+        assert!(Config::default().check_mcp_disabled_tools(&[]).is_ok());
+    }
+
+    #[test]
+    fn test_check_mcp_disabled_tools_rejects_unknown_name() {
+        let config = Config {
+            mcp_disabled_tools: Some(vec!["send_command".to_string(), "sudo".to_string()]),
+            ..Default::default()
+        };
+        let error = config
+            .check_mcp_disabled_tools(&["send_command", "kill_agent"])
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "unknown MCP tool in mcp_disabled_tools: sudo (known tools: send_command, kill_agent)"
+        );
     }
 
     #[test]
