@@ -47,6 +47,10 @@ impl Tool for RenameWindow {
         )
     }
 
+    fn idempotent(&self) -> bool {
+        true
+    }
+
     fn call(&self, arguments: &Value, _context: &CallContext) -> ToolOutput {
         let name = match name_argument(arguments) {
             Ok(Some(name)) => name,

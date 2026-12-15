@@ -33,6 +33,14 @@ impl Tool for KillAgent {
         self.kill_window.input_schema()
     }
 
+    fn destructive(&self) -> bool {
+        true
+    }
+
+    fn idempotent(&self) -> bool {
+        true
+    }
+
     fn call(&self, arguments: &Value, context: &CallContext) -> ToolOutput {
         self.kill_window.call(arguments, context)
     }

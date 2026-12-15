@@ -33,6 +33,10 @@ impl Tool for RenameAgent {
         self.rename_window.input_schema()
     }
 
+    fn idempotent(&self) -> bool {
+        true
+    }
+
     fn call(&self, arguments: &Value, context: &CallContext) -> ToolOutput {
         self.rename_window.call(arguments, context)
     }
