@@ -8,27 +8,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.1.0] - 2026-12-15
 
 ### Added
-- Include omp (Oh My Pi) agent with custom pi icon (󰏿)
-- Mouse support: click tabs to switch, click rows to select/focus, scroll to navigate long lists
 - MCP server (`aot mcp`) letting agents orchestrate windows and other agents; see [MCP Server](./docs/user-manual/mcp.md)
+- Mouse support: click tabs to switch, click rows to select/focus, scroll to navigate long lists
+- Include omp (Oh My Pi) agent with custom pi icon (󰏿)
 
 ### Changed
-- Forbid `unwrap`, `expect`, `panic!`, indexing and string slicing in non-test code through clippy lints
+- Windows are tracked by their stable tmux id, so moving or renumbering windows no longer confuses AOT
 - Reject unknown keys in the config file, and the env-only `tmux_env`/`tui_pane` keys
+- Rust 1.95 is the minimum supported version
+- Smaller release binary: release builds use link-time optimization, a single codegen unit and stripped symbols
+- Window start times are looked up per process instead of scanning the whole process table
 - Report unparsable tmux output as its own error instead of "window not found"
 - Richer debug log, rotated to `aot.log.old` past 5 MiB
-- Window start times are looked up per process instead of scanning the whole process table
-- Smaller release binary: release builds use link-time optimization, a single codegen unit and stripped symbols
-- Rust 1.95 is the minimum supported version
+- Forbid `unwrap`, `expect`, `panic!`, indexing and string slicing in non-test code through clippy lints
 - CI lints tests too, checks the minimum Rust version, audits dependencies, fails below 93% line coverage, and pins actions to commit SHAs
-- Windows are tracked by their stable tmux id, so moving or renumbering windows no longer confuses AOT
 
 ### Fixed
+- TUI side-panel failing to launch when the `aot` path contains spaces, or when `--tui`/`--no-tui` were passed explicitly
 - Windows created from the TUI were named `agent-N`; tmux now names them after the running command
 - Crash when logging a malformed tmux window line containing multibyte characters
 - Tight reconnect loop when the tmux control-mode connection ends without `%exit`
 - Side-panel highlight following hover while the panel is unfocused
-- TUI side-panel failing to launch when the `aot` path contains spaces, or when `--tui`/`--no-tui` were passed explicitly
 
 ### Security
 - Upgrade `serde_json`, `lru` and `rustix` past RustSec advisories, and replace yanked `serde` and `pin-project-lite` releases
