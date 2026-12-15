@@ -22,7 +22,7 @@ tmux `renumber-windows on`, closing a window shifts every index after it).
 | 2.1 Reply envelope points at `send_prompt`                  |       | ✅ Done | #106 |
 | 3. Kill tools                                               | #92   | ✅ Done (2026-12-09) | #111 |
 | 4. Tool hints                                               |       | ✅ Done (2026-12-14) | #115 |
-| 5. Tool access list                                         | #93   | 🔍 In review |     |
+| 5. Tool access list                                         | #93   | ✅ Done (2026-12-14) | #116 |
 
 Status: ⬜ To do, 🚧 In progress, 🔍 In review, ✅ Done (date). Each task's PR
 updates its row. A task is done only after its [review](#review-after-each-task)
