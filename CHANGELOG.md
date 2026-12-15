@@ -5,18 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.0] - 2026-12-09
+## [1.1.0] - 2026-12-15
 
 ### Added
 - Include omp (Oh My Pi) agent with custom pi icon (󰏿)
 - Mouse support: click tabs to switch, click rows to select/focus, scroll to navigate long lists
-- MCP server (`aot mcp`) letting agents orchestrate windows and other agents
+- MCP server (`aot mcp`) letting agents orchestrate windows and other agents; see [MCP Server](./docs/user-manual/mcp.md)
 
 ### Changed
 - Forbid `unwrap`, `expect`, `panic!`, indexing and string slicing in non-test code through clippy lints
 - Reject unknown keys in the config file, and the env-only `tmux_env`/`tui_pane` keys
 - Report unparsable tmux output as its own error instead of "window not found"
-- Debug log: trace every failed tmux command, tag lines with pid, role and millisecond timestamps, log the resolved config, and set aside `aot.log` as `aot.log.old` once it exceeds 5 MiB
+- Richer debug log, rotated to `aot.log.old` past 5 MiB
 - Window start times are looked up per process instead of scanning the whole process table
 - Smaller release binary: release builds use link-time optimization, a single codegen unit and stripped symbols
 - Rust 1.95 is the minimum supported version
