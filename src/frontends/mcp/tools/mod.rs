@@ -14,5 +14,5 @@ mod send_command;
 mod send_prompt;
 mod tool;
 
-pub use registry::all_tools;
+pub use registry::{all_tools, tool_names};
 pub use tool::{CallContext, Tool, ToolOutput};

@@ -144,6 +144,17 @@ Notes:
 - `new_window`, `new_agent`, `rename_window` and `rename_agent` return the window's id and index.
 - Each tool tells the agent how risky it is, and agents use that to decide which tools need your approval. `list_*` and `read_*` are marked read-only; `send_command`, `kill_window` and `kill_agent` are marked destructive, and `send_command` also reaches outside the AOT session, since it can run any command.
 
+### Restricting tools
+
+Two settings limit the tools AOT serves to agents (see [Configuration](../../README.md#configuration)):
+
+- `mcp_disabled_tools` (`--mcp-disabled-tools=a,b`, `AOT_MCP_DISABLED_TOOLS`): tools agents cannot use, e.g. `["send_command", "kill_agent"]`. An unknown tool name stops AOT at startup.
+- `mcp_read_only` (`--mcp-read-only`, `AOT_MCP_READ_ONLY`): serve only `list_*` and `read_*`.
+
+Restricted tools are missing from the agent's tool list, and calling one fails as an unknown tool.
+
+Only the first AOT instance runs the MCP server (see [Multiple AOT instances](#multiple-aot-instances)), so its settings apply to every agent, including those in instances started later.
+
 ### Prompts between agents
 
 Prompts sent with `send_prompt` and `reply_prompt` arrive wrapped in a header that names the sender and how to answer:

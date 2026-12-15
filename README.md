@@ -92,28 +92,34 @@ tui_width = 35
 nerd_font = true
 font_awesome = true
 debug = false
+mcp_disabled_tools = ["send_command", "kill_agent"]
+mcp_read_only = false
 ```
 
-All fields are optional. Omitted fields use their defaults (`false`).
+All fields are optional. Omitted fields use their defaults (`false`, no disabled MCP tools).
 
 ### CLI Arguments
 
-| Flag                           | Description                              |
-| ------------------------------ | ---------------------------------------- |
-| `--tui`                        | Launch only the terminal UI              |
-| `--no-tui`                     | Do not launch the terminal UI pane       |
-| `--tui-width <N>`              | TUI panel width in columns (default: 35) |
-| `--nerd-font[=true\|false]`    | Enable Nerd Font icons                   |
-| `--font-awesome[=true\|false]` | Enable Font Awesome icons                |
-| `--debug[=true\|false]`        | Enable debug logging to a file           |
+| Flag                            | Description                              |
+| ------------------------------- | ---------------------------------------- |
+| `--tui`                         | Launch only the terminal UI              |
+| `--no-tui`                      | Do not launch the terminal UI pane       |
+| `--tui-width <N>`               | TUI panel width in columns (default: 35) |
+| `--nerd-font[=true\|false]`     | Enable Nerd Font icons                   |
+| `--font-awesome[=true\|false]`  | Enable Font Awesome icons                |
+| `--debug[=true\|false]`         | Enable debug logging to a file           |
+| `--mcp-disabled-tools=<a,b>`    | MCP tools agents cannot use              |
+| `--mcp-read-only[=true\|false]` | Serve only read-only MCP tools           |
 
 ### Environment Variables
 
-| Variable       | Description                                          |
-| -------------- | ---------------------------------------------------- |
-| `NERD_FONT`    | Enable Nerd Font icons (`1`, `true`, `yes`, `on`)    |
-| `FONT_AWESOME` | Enable Font Awesome icons (`1`, `true`, `yes`, `on`) |
-| `AOT_DEBUG`    | Enable debug logging (`1`, `true`, `yes`, `on`)      |
+| Variable                 | Description                                               |
+| ------------------------ | --------------------------------------------------------- |
+| `NERD_FONT`              | Enable Nerd Font icons (`1`, `true`, `yes`, `on`)         |
+| `FONT_AWESOME`           | Enable Font Awesome icons (`1`, `true`, `yes`, `on`)      |
+| `AOT_DEBUG`              | Enable debug logging (`1`, `true`, `yes`, `on`)           |
+| `AOT_MCP_DISABLED_TOOLS` | MCP tools agents cannot use, comma separated              |
+| `AOT_MCP_READ_ONLY`      | Serve only read-only MCP tools (`1`, `true`, `yes`, `on`) |
 
 ### Logging
 

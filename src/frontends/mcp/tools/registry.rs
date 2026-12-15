@@ -17,10 +17,37 @@ use super::send_prompt::SendPrompt;
 use super::tool::Tool;
 use crate::backends::tmux::Tmux;
 
-/// Every MCP tool AOT serves, in the order `tools/list` reports them.
+const TOOL_NAMES: [&str; 13] = [
+    "list_windows",
+    "list_agents",
+    "read_window",
+    "read_agent",
+    "new_window",
+    "new_agent",
+    "rename_window",
+    "rename_agent",
+    "send_command",
+    "send_prompt",
+    "reply_prompt",
+    "kill_window",
+    "kill_agent",
+];
+
+/// Names of every MCP tool AOT can serve, to validate tool access settings.
+pub fn tool_names() -> &'static [&'static str] {
+    &TOOL_NAMES
+}
+
+/// The MCP tools AOT serves, in the order `tools/list` reports them: every tool except
+/// those named in `disabled`, and only read-only tools when `read_only` is set.
 /// `default_dir` is where new windows open when the caller gives no directory.
-pub fn all_tools(tmux: Arc<dyn Tmux + Send + Sync>, default_dir: PathBuf) -> Vec<Box<dyn Tool>> {
-    vec![
+pub fn all_tools(
+    tmux: Arc<dyn Tmux + Send + Sync>,
+    default_dir: PathBuf,
+    disabled: &[String],
+    read_only: bool,
+) -> Vec<Box<dyn Tool>> {
+    let tools: Vec<Box<dyn Tool>> = vec![
         Box::new(ListWindows::new(Arc::clone(&tmux))),
         Box::new(ListAgents::new(Arc::clone(&tmux))),
         Box::new(ReadWindow::new(Arc::clone(&tmux))),
@@ -34,7 +61,12 @@ pub fn all_tools(tmux: Arc<dyn Tmux + Send + Sync>, default_dir: PathBuf) -> Vec
         Box::new(ReplyPrompt::new(Arc::clone(&tmux))),
         Box::new(KillWindow::new(Arc::clone(&tmux))),
         Box::new(KillAgent::new(tmux)),
-    ]
+    ];
+    tools
+        .into_iter()
+        .filter(|tool| !disabled.iter().any(|name| name == tool.name()))
+        .filter(|tool| !read_only || tool.read_only())
+        .collect()
 }
 
 #[cfg(test)]
@@ -42,9 +74,23 @@ mod tests {
     use super::*;
     use crate::backends::tmux::MockTmux;
 
+    fn tools(disabled: &[&str], read_only: bool) -> Vec<Box<dyn Tool>> {
+        let disabled: Vec<String> = disabled.iter().map(|name| name.to_string()).collect();
+        all_tools(
+            Arc::new(MockTmux::new()),
+            PathBuf::from("/"),
+            &disabled,
+            read_only,
+        )
+    }
+
+    fn names(tools: &[Box<dyn Tool>]) -> Vec<&str> {
+        tools.iter().map(|tool| tool.name()).collect()
+    }
+
     #[test]
     fn test_all_tools_names_in_order() {
-        let tools = all_tools(Arc::new(MockTmux::new()), PathBuf::from("/"));
+        let tools = tools(&[], false);
         let names: Vec<&str> = tools.iter().map(|tool| tool.name()).collect();
         assert_eq!(
             names,
@@ -68,7 +114,7 @@ mod tests {
 
     #[test]
     fn test_all_tools_hints() {
-        let tools = all_tools(Arc::new(MockTmux::new()), PathBuf::from("/"));
+        let tools = tools(&[], false);
         let hints: Vec<(&str, [bool; 4])> = tools
             .iter()
             .map(|tool| {
@@ -100,6 +146,36 @@ mod tests {
                 ("kill_window", [false, true, true, false]),
                 ("kill_agent", [false, true, true, false]),
             ]
+        );
+    }
+
+    #[test]
+    fn test_tool_names_match_all_tools() {
+        assert_eq!(names(&tools(&[], false)), tool_names());
+    }
+
+    #[test]
+    fn test_disabled_tools_are_left_out() {
+        let tools = tools(&["send_command", "kill_agent"], false);
+        let names = names(&tools);
+        assert!(!names.contains(&"send_command"));
+        assert!(!names.contains(&"kill_agent"));
+        assert_eq!(names.len(), tool_names().len() - 2);
+    }
+
+    #[test]
+    fn test_read_only_keeps_list_and_read_tools() {
+        assert_eq!(
+            names(&tools(&[], true)),
+            ["list_windows", "list_agents", "read_window", "read_agent"]
+        );
+    }
+
+    #[test]
+    fn test_read_only_and_disabled_combine() {
+        assert_eq!(
+            names(&tools(&["read_agent"], true)),
+            ["list_windows", "list_agents", "read_window"]
         );
     }
 }

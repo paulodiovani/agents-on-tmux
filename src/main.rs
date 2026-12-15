@@ -24,8 +24,8 @@ trait Launcher {
     fn parent_session<'a>(&self, tmux_env: Option<&'a str>) -> Result<Box<dyn Tmux>, TmuxError>;
     /// Driver for aot's own session, on its own tmux server.
     fn nested_session(&self) -> Box<dyn Tmux>;
-    /// Starts the MCP server; `None` when another aot owns it or it failed.
-    fn start_mcp_server(&self) -> Option<McpServer>;
+    /// Starts the MCP server serving the tools `config` allows; `None` when another aot owns it or it failed.
+    fn start_mcp_server(&self, config: &Config) -> Option<McpServer>;
     /// Installs the signal handlers; failures are logged.
     fn install_signals(&self, policy: OnSignal);
     /// Runs the TUI in this terminal until it quits.
@@ -73,6 +73,19 @@ struct Cli {
     #[arg(long, env = "AOT_DEBUG", value_parser = parse_bool, default_missing_value = "true", num_args = 0..=1, require_equals = true)]
     debug: Option<bool>,
 
+    /// MCP tools agents cannot use, comma separated
+    #[arg(
+        long,
+        env = "AOT_MCP_DISABLED_TOOLS",
+        value_delimiter = ',',
+        require_equals = true
+    )]
+    mcp_disabled_tools: Option<Vec<String>>,
+
+    /// Serve only the MCP tools that change nothing
+    #[arg(long, env = "AOT_MCP_READ_ONLY", value_parser = parse_bool, default_missing_value = "true", num_args = 0..=1, require_equals = true)]
+    mcp_read_only: Option<bool>,
+
     /// TMUX environment variable (read from env only)
     #[arg(env = "TMUX", hide = true)]
     tmux_env: Option<String>,
@@ -114,6 +127,8 @@ impl From<&Cli> for Config {
             nerd_font: cli.nerd_font,
             font_awesome: cli.font_awesome,
             debug: cli.debug,
+            mcp_disabled_tools: cli.mcp_disabled_tools.clone(),
+            mcp_read_only: cli.mcp_read_only,
             tmux_env: cli.tmux_env.clone(),
             tui_pane: cli.tui_pane.clone(),
         }
@@ -129,14 +144,20 @@ impl Launcher for SystemLauncher {
         Box::new(TmuxDriver::new_with_socket(SESSION_NAME, SOCKET_NAME))
     }
 
-    fn start_mcp_server(&self) -> Option<McpServer> {
+    fn start_mcp_server(&self, config: &Config) -> Option<McpServer> {
         let Some(path) = frontends::mcp::socket_path() else {
             logger::error!("main: no runtime or cache dir for the MCP socket; not starting");
             return None;
         };
         let tmux = Arc::new(TmuxDriver::new_with_socket(SESSION_NAME, SOCKET_NAME));
         let default_dir = std::env::current_dir().unwrap_or_else(|_| std::env::temp_dir());
-        let handler = McpHandler::new(frontends::mcp::all_tools(tmux, default_dir));
+        let tools = frontends::mcp::all_tools(
+            tmux,
+            default_dir,
+            config.mcp_disabled_tools.as_deref().unwrap_or_default(),
+            config.mcp_read_only.unwrap_or(false),
+        );
+        let handler = McpHandler::new(tools);
         match McpServer::start(&path, Arc::new(handler)) {
             Ok(Some(server)) => {
                 logger::info!("main: MCP server listening on {}", path.display());
@@ -213,6 +234,7 @@ fn main() -> anyhow::Result<()> {
     }
 
     let config = Config::parse()?.merge(&cli);
+    config.check_mcp_disabled_tools(frontends::mcp::tool_names())?;
 
     // Logger setup must precede any tmux session/thread creation, so a fatal
     // --debug failure leaves no server, session, or thread behind.
@@ -253,7 +275,7 @@ fn run(cli: &Cli, config: &Config, launcher: &dyn Launcher) -> anyhow::Result<()
     let nested = launcher.nested_session();
     nested.create_session_if_not_exists(tmux_env)?;
 
-    let _mcp_server = launcher.start_mcp_server();
+    let _mcp_server = launcher.start_mcp_server(config);
 
     let pane_id = config.tui_pane.clone();
     if pane_id.is_none() {
@@ -371,7 +393,7 @@ mod tests {
         launcher
             .expect_start_mcp_server()
             .times(1)
-            .returning(|| None);
+            .returning(|_| None);
         launcher
     }
 
@@ -541,6 +563,57 @@ mod tests {
         assert_eq!(config.font_awesome, None);
         assert_eq!(config.debug, None);
         assert_eq!(config.tui_width, Some(50));
+    }
+
+    #[test]
+    fn test_mcp_access_flags() {
+        let cli = Cli::parse_from([
+            "aot",
+            "--mcp-disabled-tools=send_command,kill_agent",
+            "--mcp-read-only",
+        ]);
+        let config: Config = (&cli).into();
+        assert_eq!(
+            config.mcp_disabled_tools,
+            Some(vec!["send_command".to_string(), "kill_agent".to_string()])
+        );
+        assert_eq!(config.mcp_read_only, Some(true));
+    }
+
+    #[test]
+    fn test_mcp_access_flags_default_to_none() {
+        let config: Config = (&Cli::parse_from(["aot"])).into();
+        assert_eq!(config.mcp_disabled_tools, None);
+        assert_eq!(config.mcp_read_only, None);
+    }
+
+    #[test]
+    fn test_mcp_access_env_vars() {
+        use clap::CommandFactory;
+        let command = Cli::command();
+        let arg = |id: &str| {
+            command
+                .get_arguments()
+                .find(|arg| arg.get_id() == id)
+                .unwrap()
+                .clone()
+        };
+        let disabled = arg("mcp_disabled_tools");
+        assert_eq!(
+            disabled.get_env(),
+            Some(std::ffi::OsStr::new("AOT_MCP_DISABLED_TOOLS"))
+        );
+        assert_eq!(disabled.get_value_delimiter(), Some(','));
+        assert_eq!(
+            arg("mcp_read_only").get_env(),
+            Some(std::ffi::OsStr::new("AOT_MCP_READ_ONLY"))
+        );
+    }
+
+    #[test]
+    fn test_mcp_read_only_explicit_false() {
+        let cli = Cli::parse_from(["aot", "--mcp-read-only=false"]);
+        assert_eq!(cli.mcp_read_only, Some(false));
     }
 
     #[test]
