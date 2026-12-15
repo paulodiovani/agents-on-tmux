@@ -14,12 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Windows are tracked by their stable tmux id, so moving or renumbering windows no longer confuses AOT
-- Reject unknown keys in the config file, and the env-only `tmux_env`/`tui_pane` keys
+- The config file rejects unknown keys at startup, including `tmux_env` and `tui_pane`, which are now set only through environment variables
 - Rust 1.95 is the minimum supported version
 - Smaller release binary: release builds use link-time optimization, a single codegen unit and stripped symbols
 - Window start times are looked up per process instead of scanning the whole process table
 - Report unparsable tmux output as its own error instead of "window not found"
 - Richer debug log, rotated to `aot.log.old` past 5 MiB
+- Nothing is logged when the cache directory cannot be determined, instead of falling back to `/tmp/aot/aot.log`
 - Forbid `unwrap`, `expect`, `panic!`, indexing and string slicing in non-test code through clippy lints
 - CI lints tests too, checks the minimum Rust version, audits dependencies, fails below 93% line coverage, and pins actions to commit SHAs
 
@@ -31,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Side-panel highlight following hover while the panel is unfocused
 
 ### Security
-- Upgrade `serde_json`, `lru` and `rustix` past RustSec advisories, and replace yanked `serde` and `pin-project-lite` releases
+- Upgrade `lru` and `rustix` past RustSec advisories, and replace yanked `serde` and `pin-project-lite` releases
 
 ## [1.0.0] - 2026-09-21
 
@@ -74,7 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced 5-second polling with event-driven updates via tmux control mode (`tmux -C`), so the TUI reacts immediately to window changes, renames, and selection
 
 ### Known Issues
-- The window activity indicator (`!`) no longer updates live. tmux control mode has no push notification for `window_activity_flag`, so it now only refreshes when something else triggers a redraw (navigating, adding/closing/renaming a window). Requires `monitor-activity on` (see [recommended tmux config](docs/recommended-tmux-config.md)); minor regression, accepted for now.
+- The window activity indicator (`!`) no longer updates live. tmux control mode has no push notification for `window_activity_flag`, so it now only refreshes when something else triggers a redraw (navigating, adding/closing/renaming a window). Requires `monitor-activity on` (see [recommended tmux config](docs/user-manual/recommended-tmux-config.md)); minor regression, accepted for now.
 
 ## [0.2.0] - 2026-07-12
 
