@@ -619,7 +619,9 @@ mod tests {
                 running_command: "bash".to_string(),
                 current_dir: "/home/user".to_string(),
                 is_active: false,
-                notification_pending: false,
+                activity_flag: false,
+                bell_flag: false,
+                silence_flag: false,
                 started_at: Some(Instant::now() - Duration::from_secs(125)),
                 aot_created_by: None,
                 aot_prompted_by: None,
@@ -632,7 +634,9 @@ mod tests {
                 running_command: "claude".to_string(),
                 current_dir: "/home/user".to_string(),
                 is_active: true,
-                notification_pending: false,
+                activity_flag: false,
+                bell_flag: false,
+                silence_flag: false,
                 started_at: Some(Instant::now() - Duration::from_secs(45)),
                 aot_created_by: None,
                 aot_prompted_by: None,
@@ -655,7 +659,9 @@ mod tests {
             running_command: command.to_string(),
             current_dir: dir.to_string(),
             is_active: true,
-            notification_pending: false,
+            activity_flag: false,
+            bell_flag: false,
+            silence_flag: false,
             started_at: Some(Instant::now() - Duration::from_secs(seconds)),
             aot_created_by: None,
             aot_prompted_by: None,
@@ -689,7 +695,7 @@ mod tests {
         ];
         windows[1].is_active = false;
         windows[2].is_active = false;
-        windows[1].notification_pending = true;
+        windows[1].activity_flag = true;
         app_with(windows)
     }
 
@@ -1031,7 +1037,7 @@ mod tests {
         let notifying = row(&buffer, 6); // notification pending
         assert_eq!(time_column(&quiet), time_column(&notifying));
 
-        assert_eq!(buffer[(78, 6)].symbol(), "!");
+        assert_eq!(buffer[(78, 6)].symbol(), "#");
         assert_eq!(buffer[(78, 6)].style().fg, Theme::default().notification.fg);
         assert!(
             buffer[(78, 6)]
@@ -1041,6 +1047,40 @@ mod tests {
         );
         assert_eq!(buffer[(78, 3)].symbol(), " ");
         assert_eq!(buffer[(77, 3)].symbol(), " ");
+    }
+
+    /// The notification glyph drawn for a window with the given flags set.
+    fn notification_symbol(activity: bool, bell: bool, silence: bool) -> String {
+        let mut quiet = window(1, "quiet", "claude", "/opt/work", 10);
+        let mut flagged = window(2, "flagged", "claude", "/opt/work", 10);
+        quiet.is_active = true;
+        flagged.is_active = false;
+        flagged.activity_flag = activity;
+        flagged.bell_flag = bell;
+        flagged.silence_flag = silence;
+        let mut app = app_with(vec![quiet, flagged]);
+        let buffer = render(&mut app, 80, 24);
+        buffer[(78, 6)].symbol().to_string()
+    }
+
+    #[test]
+    fn test_notification_shows_each_flag() {
+        assert_eq!(notification_symbol(true, false, false), "#");
+        assert_eq!(notification_symbol(false, true, false), "!");
+        assert_eq!(notification_symbol(false, false, true), "~");
+        assert_eq!(notification_symbol(false, false, false), " ");
+    }
+
+    #[test]
+    fn test_notification_bell_wins_over_silence_and_activity() {
+        assert_eq!(notification_symbol(true, true, true), "!");
+        assert_eq!(notification_symbol(true, true, false), "!");
+        assert_eq!(notification_symbol(false, true, true), "!");
+    }
+
+    #[test]
+    fn test_notification_silence_wins_over_activity() {
+        assert_eq!(notification_symbol(true, false, true), "~");
     }
 
     #[test]
@@ -1305,7 +1345,9 @@ mod tests {
                 running_command: "bash".to_string(),
                 current_dir: "/home/user".to_string(),
                 is_active: false,
-                notification_pending: false,
+                activity_flag: false,
+                bell_flag: false,
+                silence_flag: false,
                 started_at: Some(Instant::now() - Duration::from_secs(60)),
                 aot_created_by: None,
                 aot_prompted_by: None,
@@ -1318,7 +1360,9 @@ mod tests {
                 running_command: "claude".to_string(),
                 current_dir: "/home/user".to_string(),
                 is_active: true,
-                notification_pending: false,
+                activity_flag: false,
+                bell_flag: false,
+                silence_flag: false,
                 started_at: Some(Instant::now() - Duration::from_secs(30)),
                 aot_created_by: None,
                 aot_prompted_by: None,
@@ -1377,7 +1421,9 @@ mod tests {
                 running_command: "bash".to_string(),
                 current_dir: "/home/user".to_string(),
                 is_active: false,
-                notification_pending: false,
+                activity_flag: false,
+                bell_flag: false,
+                silence_flag: false,
                 started_at: Some(Instant::now() - Duration::from_secs(60)),
                 aot_created_by: None,
                 aot_prompted_by: None,
@@ -1390,7 +1436,9 @@ mod tests {
                 running_command: "claude".to_string(),
                 current_dir: "/home/user".to_string(),
                 is_active: true,
-                notification_pending: false,
+                activity_flag: false,
+                bell_flag: false,
+                silence_flag: false,
                 started_at: Some(Instant::now() - Duration::from_secs(30)),
                 aot_created_by: None,
                 aot_prompted_by: None,
@@ -1450,7 +1498,9 @@ mod tests {
                 running_command: "claude".to_string(),
                 current_dir: "/home/user".to_string(),
                 is_active: true,
-                notification_pending: false,
+                activity_flag: false,
+                bell_flag: false,
+                silence_flag: false,
                 started_at: Some(Instant::now() - Duration::from_secs(60)),
                 aot_created_by: None,
                 aot_prompted_by: None,
@@ -1463,7 +1513,9 @@ mod tests {
                 running_command: "opencode".to_string(),
                 current_dir: "/home/user".to_string(),
                 is_active: false,
-                notification_pending: false,
+                activity_flag: false,
+                bell_flag: false,
+                silence_flag: false,
                 started_at: Some(Instant::now() - Duration::from_secs(30)),
                 aot_created_by: None,
                 aot_prompted_by: None,
@@ -1476,7 +1528,9 @@ mod tests {
                 running_command: "bash".to_string(),
                 current_dir: "/home/user".to_string(),
                 is_active: false,
-                notification_pending: false,
+                activity_flag: false,
+                bell_flag: false,
+                silence_flag: false,
                 started_at: Some(Instant::now() - Duration::from_secs(10)),
                 aot_created_by: None,
                 aot_prompted_by: None,

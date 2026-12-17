@@ -216,22 +216,62 @@ mod tests {
     }
 
     #[test]
-    fn test_notification_icon() {
+    fn test_activity_icon() {
         assert_eq!(
-            with_icon_fonts(true, false, || notification_icon().to_string()),
+            with_icon_fonts(true, false, || activity_icon().to_string()),
+            "\u{f292}"
+        );
+        assert_eq!(
+            with_icon_fonts(false, true, || activity_icon().to_string()),
+            "\u{f292}"
+        );
+        assert_eq!(
+            with_icon_fonts(true, true, || activity_icon().to_string()),
+            "\u{f292}"
+        );
+        assert_eq!(
+            with_icon_fonts(false, false, || activity_icon().to_string()),
+            "#"
+        );
+    }
+
+    #[test]
+    fn test_bell_icon() {
+        assert_eq!(
+            with_icon_fonts(true, false, || bell_icon().to_string()),
             "\u{f0f3}"
         );
         assert_eq!(
-            with_icon_fonts(false, true, || notification_icon().to_string()),
+            with_icon_fonts(false, true, || bell_icon().to_string()),
             "\u{f0f3}"
         );
         assert_eq!(
-            with_icon_fonts(true, true, || notification_icon().to_string()),
+            with_icon_fonts(true, true, || bell_icon().to_string()),
             "\u{f0f3}"
         );
         assert_eq!(
-            with_icon_fonts(false, false, || notification_icon().to_string()),
+            with_icon_fonts(false, false, || bell_icon().to_string()),
             "!"
+        );
+    }
+
+    #[test]
+    fn test_silence_icon() {
+        assert_eq!(
+            with_icon_fonts(true, false, || silence_icon().to_string()),
+            "\u{f186}"
+        );
+        assert_eq!(
+            with_icon_fonts(false, true, || silence_icon().to_string()),
+            "\u{f186}"
+        );
+        assert_eq!(
+            with_icon_fonts(true, true, || silence_icon().to_string()),
+            "\u{f186}"
+        );
+        assert_eq!(
+            with_icon_fonts(false, false, || silence_icon().to_string()),
+            "~"
         );
     }
 }
