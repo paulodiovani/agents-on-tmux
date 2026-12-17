@@ -1225,7 +1225,8 @@ mod tests {
                 .is_none()
         );
         assert!(
-            parse_window_line("@7\t1\tagent\t1\tclaude\t/\t0\t0\t@3\t@aot_prompted_by=").is_none()
+            parse_window_line("@7\t1\tagent\t1\tclaude\t/\t0\t0\t0\t0\t@3\t@aot_prompted_by=")
+                .is_none()
         );
     }
 

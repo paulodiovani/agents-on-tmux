@@ -1050,7 +1050,7 @@ mod tests {
         let buffer = render(&mut app, 80, 24);
 
         let quiet = row(&buffer, 3); // no notification
-        let notifying = row(&buffer, 6); // notification pending
+        let notifying = row(&buffer, 6); // activity flag
         assert_eq!(time_column(&quiet), time_column(&notifying));
 
         assert_eq!(buffer[(78, 6)].symbol(), "#");
