@@ -12,7 +12,9 @@ use crate::backends::agents::is_agent;
 use crate::backends::tmux::{SESSION_NAME, Window};
 use crate::frontends::tui::app::App;
 use crate::frontends::tui::event::{PendingAction, Tab};
-use crate::frontends::tui::icons::{agent_icon, notification_icon, window_icon};
+use crate::frontends::tui::icons::{
+    Icon, activity_icon, agent_icon, bell_icon, silence_icon, window_icon,
+};
 use crate::frontends::tui::path::shorten_path;
 use crate::frontends::tui::theme::Theme;
 
@@ -290,9 +292,9 @@ fn title_line<'a>(window: &Window, styles: &RowStyles, width: usize) -> Line<'a>
     spans.push(Span::styled(time, styles.dim));
     spans.push(Span::styled(" ", styles.fill));
 
-    if window.notification_pending {
-        let icon = notification_icon().to_string();
-        let style = if icon == "!" {
+    if let Some(icon) = notification_icon(window) {
+        let icon = icon.to_string();
+        let style = if icon.is_ascii() {
             styles.notification.add_modifier(Modifier::BOLD)
         } else {
             styles.notification
@@ -304,6 +306,20 @@ fn title_line<'a>(window: &Window, styles: &RowStyles, width: usize) -> Line<'a>
 
     spans.push(Span::styled(" ".repeat(PANEL_PADDING), styles.fill));
     Line::from(spans)
+}
+
+/// The marker for a window's most relevant notification flag: bell, then silence,
+/// then activity.
+fn notification_icon(window: &Window) -> Option<&'static Icon> {
+    if window.bell_flag {
+        Some(bell_icon())
+    } else if window.silence_flag {
+        Some(silence_icon())
+    } else if window.activity_flag {
+        Some(activity_icon())
+    } else {
+        None
+    }
 }
 
 /// Agent icon and name (or the window icon), then the directory path, right-aligned

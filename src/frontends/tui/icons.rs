@@ -18,8 +18,14 @@ static DEFAULT_ICON: LazyLock<Icon> =
 /// Plain (non-agent) windows: a terminal glyph.
 static WINDOW_ICON: LazyLock<Icon> = LazyLock::new(|| Icon::new("\u{e795}", "\u{f120}", "[w]"));
 
-/// Window activity marker: a bell. Both fonts carry it at the same codepoint.
-static NOTIFICATION_ICON: LazyLock<Icon> = LazyLock::new(|| Icon::new("\u{f0f3}", "\u{f0f3}", "!"));
+/// Window activity marker: a hashtag, as tmux flags activity with `#`.
+static ACTIVITY_ICON: LazyLock<Icon> = LazyLock::new(|| Icon::new("\u{f292}", "\u{f292}", "#"));
+
+/// Window bell marker: a bell, as tmux flags a bell with `!`.
+static BELL_ICON: LazyLock<Icon> = LazyLock::new(|| Icon::new("\u{f0f3}", "\u{f0f3}", "!"));
+
+/// Window silence marker: a moon, as tmux flags silence with `~`.
+static SILENCE_ICON: LazyLock<Icon> = LazyLock::new(|| Icon::new("\u{f186}", "\u{f186}", "~"));
 
 /// How each agent is drawn, keyed by the command the backend identifies it by.
 /// Every agent in the registry needs an entry here.
@@ -85,9 +91,19 @@ pub fn window_icon() -> &'static Icon {
     &WINDOW_ICON
 }
 
-/// Returns the icon shown when a window has pending activity.
-pub fn notification_icon() -> &'static Icon {
-    &NOTIFICATION_ICON
+/// Returns the icon shown when a window had activity.
+pub fn activity_icon() -> &'static Icon {
+    &ACTIVITY_ICON
+}
+
+/// Returns the icon shown when a window rang the bell.
+pub fn bell_icon() -> &'static Icon {
+    &BELL_ICON
+}
+
+/// Returns the icon shown when a window went silent.
+pub fn silence_icon() -> &'static Icon {
+    &SILENCE_ICON
 }
 
 pub fn set_icon_fonts(nerd_font: bool, font_awesome: bool) {

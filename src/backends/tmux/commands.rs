@@ -144,7 +144,9 @@ pub struct Window {
     pub running_command: String,
     pub current_dir: String,
     pub is_active: bool,
-    pub notification_pending: bool,
+    pub activity_flag: bool,
+    pub bell_flag: bool,
+    pub silence_flag: bool,
     pub started_at: Option<Instant>,
     /// Id of the window whose agent created this one, when known.
     pub aot_created_by: Option<String>,
@@ -580,7 +582,7 @@ pub fn is_window_id(text: &str) -> bool {
 /// relation options as `<option>=<value>`, empty when unset.
 fn window_format() -> String {
     format!(
-        "#{{window_id}}\t#{{window_index}}\t#{{window_name}}\t#{{pane_pid}}\t#{{pane_current_command}}\t#{{pane_current_path}}\t#{{window_active}}\t#{{window_activity_flag}}\t{CREATED_BY_OPTION}=#{{{CREATED_BY_OPTION}}}\t{PROMPTED_BY_OPTION}=#{{{PROMPTED_BY_OPTION}}}"
+        "#{{window_id}}\t#{{window_index}}\t#{{window_name}}\t#{{pane_pid}}\t#{{pane_current_command}}\t#{{pane_current_path}}\t#{{window_active}}\t#{{window_activity_flag}}\t#{{window_bell_flag}}\t#{{window_silence_flag}}\t{CREATED_BY_OPTION}=#{{{CREATED_BY_OPTION}}}\t{PROMPTED_BY_OPTION}=#{{{PROMPTED_BY_OPTION}}}"
     )
 }
 
@@ -628,13 +630,15 @@ fn parse_window_line(line: &str) -> Option<Window> {
         running_command,
         current_dir,
         is_active,
-        notification_pending,
+        activity_flag,
+        bell_flag,
+        silence_flag,
         aot_created_by,
         aot_prompted_by,
     ] = parts.as_slice()
     else {
         logger::debug!(
-            "tmux: malformed window line (expected 10 fields, got {}): {}",
+            "tmux: malformed window line (expected 12 fields, got {}): {}",
             parts.len(),
             truncate(line, 80)
         );
@@ -679,7 +683,9 @@ fn parse_window_line(line: &str) -> Option<Window> {
         running_command: running_command.to_string(),
         current_dir: current_dir.to_string(),
         is_active: is_active == "1",
-        notification_pending: notification_pending == "1",
+        activity_flag: activity_flag == "1",
+        bell_flag: bell_flag == "1",
+        silence_flag: silence_flag == "1",
         started_at: None,
         aot_created_by,
         aot_prompted_by,
