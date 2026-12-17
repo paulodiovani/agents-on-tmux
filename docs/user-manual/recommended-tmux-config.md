@@ -42,7 +42,12 @@ By typing `Shift + Alt + Up` you _go into_ the nested session, and by `Shift + A
 This is a minimum config based on http://stahlke.org/dan/tmux-nested/ that hides the status bar instead of changing color.
 Change the prefix and adjust to your needs.
 
-### Window activity notification
+### Window notifications
+
+The TUI marks windows that need attention, one marker per window. When several apply,
+bell wins over silence, and silence over activity.
+
+#### Activity
 
 ```tmux
 set-option -g monitor-activity on
@@ -50,7 +55,31 @@ set-option -g visual-activity off
 set-option -g activity-action other
 ```
 
-Marks windows with pending output from an inactive agent (`!` indicator in the TUI).
+Marks windows with output from an inactive agent (`#` indicator in the TUI).
+
+#### Bell
+
+```tmux
+set-option -g monitor-bell on
+set-option -g visual-bell off
+set-option -g bell-action other
+```
+
+Marks windows whose agent rang the terminal bell (`!` indicator in the TUI).
+
+#### Silence
+
+```tmux
+set-option -g monitor-silence 60
+set-option -g visual-silence off
+set-option -g silence-action other
+```
+
+Marks windows with no output for 60 seconds, usually an agent waiting for input
+(`~` indicator in the TUI). tmux leaves silence monitoring off by default.
+
+The markers refresh when the window list is re-read (navigating, adding, closing or
+renaming a window), not the moment tmux sets them.
 
 ### Mouse support
 

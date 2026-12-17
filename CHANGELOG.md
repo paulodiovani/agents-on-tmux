@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Bell (`!`) and silence (`~`) window markers in the TUI, from tmux's `monitor-bell` and `monitor-silence`; see [recommended tmux config](docs/user-manual/recommended-tmux-config.md#window-notifications)
+
+### Changed
+- The window activity marker is now `#` (a hashtag icon with icon fonts), matching tmux; the bell icon now marks bells
+
 ## [1.1.0] - 2026-12-15
 
 ### Added

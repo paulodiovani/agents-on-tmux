@@ -144,7 +144,9 @@ pub struct Window {
     pub running_command: String,
     pub current_dir: String,
     pub is_active: bool,
-    pub notification_pending: bool,
+    pub activity_flag: bool,
+    pub bell_flag: bool,
+    pub silence_flag: bool,
     pub started_at: Option<Instant>,
     /// Id of the window whose agent created this one, when known.
     pub aot_created_by: Option<String>,
@@ -580,7 +582,7 @@ pub fn is_window_id(text: &str) -> bool {
 /// relation options as `<option>=<value>`, empty when unset.
 fn window_format() -> String {
     format!(
-        "#{{window_id}}\t#{{window_index}}\t#{{window_name}}\t#{{pane_pid}}\t#{{pane_current_command}}\t#{{pane_current_path}}\t#{{window_active}}\t#{{window_activity_flag}}\t{CREATED_BY_OPTION}=#{{{CREATED_BY_OPTION}}}\t{PROMPTED_BY_OPTION}=#{{{PROMPTED_BY_OPTION}}}"
+        "#{{window_id}}\t#{{window_index}}\t#{{window_name}}\t#{{pane_pid}}\t#{{pane_current_command}}\t#{{pane_current_path}}\t#{{window_active}}\t#{{window_activity_flag}}\t#{{window_bell_flag}}\t#{{window_silence_flag}}\t{CREATED_BY_OPTION}=#{{{CREATED_BY_OPTION}}}\t{PROMPTED_BY_OPTION}=#{{{PROMPTED_BY_OPTION}}}"
     )
 }
 
@@ -628,13 +630,15 @@ fn parse_window_line(line: &str) -> Option<Window> {
         running_command,
         current_dir,
         is_active,
-        notification_pending,
+        activity_flag,
+        bell_flag,
+        silence_flag,
         aot_created_by,
         aot_prompted_by,
     ] = parts.as_slice()
     else {
         logger::debug!(
-            "tmux: malformed window line (expected 10 fields, got {}): {}",
+            "tmux: malformed window line (expected 12 fields, got {}): {}",
             parts.len(),
             truncate(line, 80)
         );
@@ -679,7 +683,9 @@ fn parse_window_line(line: &str) -> Option<Window> {
         running_command: running_command.to_string(),
         current_dir: current_dir.to_string(),
         is_active: is_active == "1",
-        notification_pending: notification_pending == "1",
+        activity_flag: activity_flag == "1",
+        bell_flag: bell_flag == "1",
+        silence_flag: silence_flag == "1",
         started_at: None,
         aot_created_by,
         aot_prompted_by,
@@ -799,7 +805,7 @@ mod tests {
                         .iter()
                         .map(|w| {
                             format!(
-                                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t@aot_created_by={}\t@aot_prompted_by={}",
+                                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t@aot_created_by={}\t@aot_prompted_by={}",
                                 w.id,
                                 w.index,
                                 w.name,
@@ -807,7 +813,9 @@ mod tests {
                                 w.running_command,
                                 w.current_dir,
                                 if w.is_active { "1" } else { "0" },
-                                if w.notification_pending { "1" } else { "0" },
+                                if w.activity_flag { "1" } else { "0" },
+                                if w.bell_flag { "1" } else { "0" },
+                                if w.silence_flag { "1" } else { "0" },
                                 w.aot_created_by.as_deref().unwrap_or_default(),
                                 w.aot_prompted_by.as_deref().unwrap_or_default()
                             )
@@ -837,7 +845,9 @@ mod tests {
                         running_command: "bash".to_string(),
                         current_dir: "/home/user".to_string(),
                         is_active: false,
-                        notification_pending: false,
+                        activity_flag: false,
+                        bell_flag: false,
+                        silence_flag: false,
                         started_at: None,
                         aot_created_by: None,
                         aot_prompted_by: None,
@@ -1077,12 +1087,14 @@ mod tests {
 
     #[test]
     fn test_parse_window_line_valid() {
-        let line = "@7\t1\tagent-1\t12345\tbash\t/home/user/project\t0\t0\t@aot_created_by=\t@aot_prompted_by=";
+        let line = "@7\t1\tagent-1\t12345\tbash\t/home/user/project\t0\t0\t0\t0\t@aot_created_by=\t@aot_prompted_by=";
         let window = parse_window_line(line).unwrap();
         assert_eq!(window.id, "@7");
         assert_eq!(window.index, 1);
         assert_eq!(window.name, "agent-1");
-        assert!(!window.notification_pending);
+        assert!(!window.activity_flag);
+        assert!(!window.bell_flag);
+        assert!(!window.silence_flag);
         assert_eq!(window.running_command, "bash");
         assert!(window.started_at.is_none());
         assert!(!window.is_active);
@@ -1091,13 +1103,14 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_window_line_with_notification() {
-        let line =
-            "@2\t2\tagent-2\t23456\tzsh\t/home/user\t0\t1\t@aot_created_by=\t@aot_prompted_by=";
+    fn test_parse_window_line_with_activity() {
+        let line = "@2\t2\tagent-2\t23456\tzsh\t/home/user\t0\t1\t0\t0\t@aot_created_by=\t@aot_prompted_by=";
         let window = parse_window_line(line).unwrap();
         assert_eq!(window.id, "@2");
         assert_eq!(window.name, "agent-2");
-        assert!(window.notification_pending);
+        assert!(window.activity_flag);
+        assert!(!window.bell_flag);
+        assert!(!window.silence_flag);
         assert_eq!(window.running_command, "zsh");
         assert!(!window.is_active);
         assert_eq!(window.current_dir, "/home/user");
@@ -1105,8 +1118,35 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_window_line_with_bell() {
+        let line = "@2\t2\tagent-2\t23456\tzsh\t/home/user\t0\t0\t1\t0\t@aot_created_by=\t@aot_prompted_by=";
+        let window = parse_window_line(line).unwrap();
+        assert!(!window.activity_flag);
+        assert!(window.bell_flag);
+        assert!(!window.silence_flag);
+    }
+
+    #[test]
+    fn test_parse_window_line_with_silence() {
+        let line = "@2\t2\tagent-2\t23456\tzsh\t/home/user\t0\t0\t0\t1\t@aot_created_by=\t@aot_prompted_by=";
+        let window = parse_window_line(line).unwrap();
+        assert!(!window.activity_flag);
+        assert!(!window.bell_flag);
+        assert!(window.silence_flag);
+    }
+
+    #[test]
+    fn test_window_format_reads_notification_flags() {
+        assert!(
+            window_format()
+                .contains("#{window_activity_flag}\t#{window_bell_flag}\t#{window_silence_flag}")
+        );
+    }
+
+    #[test]
     fn test_parse_window_line_active() {
-        let line = "@3\t3\tagent-3\t34567\tbash\t/tmp\t1\t0\t@aot_created_by=\t@aot_prompted_by=";
+        let line =
+            "@3\t3\tagent-3\t34567\tbash\t/tmp\t1\t0\t0\t0\t@aot_created_by=\t@aot_prompted_by=";
         let window = parse_window_line(line).unwrap();
         assert_eq!(window.id, "@3");
         assert!(window.is_active);
@@ -1123,31 +1163,31 @@ mod tests {
         assert!(parse_window_line("1\tname\t0\tbash\t0").is_none());
         assert!(
             parse_window_line(
-                "@1\t1\tname\tnotanumber\tbash\t/path\t0\t0\t@aot_created_by=\t@aot_prompted_by="
+                "@1\t1\tname\tnotanumber\tbash\t/path\t0\t0\t0\t0\t@aot_created_by=\t@aot_prompted_by="
             )
             .is_none()
         );
         assert!(
             parse_window_line(
-                "@1\tnotanumber\tname\t12345\tbash\t/path\t0\t0\t@aot_created_by=\t@aot_prompted_by="
+                "@1\tnotanumber\tname\t12345\tbash\t/path\t0\t0\t0\t0\t@aot_created_by=\t@aot_prompted_by="
             )
             .is_none()
         );
         assert!(
             parse_window_line(
-                "1\t1\tname\t12345\tbash\t/path\t0\t0\t@aot_created_by=\t@aot_prompted_by="
+                "1\t1\tname\t12345\tbash\t/path\t0\t0\t0\t0\t@aot_created_by=\t@aot_prompted_by="
             )
             .is_none()
         );
         assert!(
             parse_window_line(
-                "@\t1\tname\t12345\tbash\t/path\t0\t0\t@aot_created_by=\t@aot_prompted_by="
+                "@\t1\tname\t12345\tbash\t/path\t0\t0\t0\t0\t@aot_created_by=\t@aot_prompted_by="
             )
             .is_none()
         );
         assert!(
             parse_window_line(
-                "@1x\t1\tname\t12345\tbash\t/path\t0\t0\t@aot_created_by=\t@aot_prompted_by="
+                "@1x\t1\tname\t12345\tbash\t/path\t0\t0\t0\t0\t@aot_created_by=\t@aot_prompted_by="
             )
             .is_none()
         );
@@ -1155,7 +1195,8 @@ mod tests {
 
     #[test]
     fn test_parse_window_line_reads_relations() {
-        let line = "@7\t1\tagent\t1\tclaude\t/\t0\t0\t@aot_created_by=@3\t@aot_prompted_by=@40";
+        let line =
+            "@7\t1\tagent\t1\tclaude\t/\t0\t0\t0\t0\t@aot_created_by=@3\t@aot_prompted_by=@40";
         let window = parse_window_line(line).unwrap();
         assert_eq!(window.aot_created_by.as_deref(), Some("@3"));
         assert_eq!(window.aot_prompted_by.as_deref(), Some("@40"));
@@ -1163,7 +1204,7 @@ mod tests {
 
     #[test]
     fn test_parse_window_line_unset_relations() {
-        let line = "@7\t1\tagent\t1\tclaude\t/\t0\t0\t@aot_created_by=\t@aot_prompted_by=";
+        let line = "@7\t1\tagent\t1\tclaude\t/\t0\t0\t0\t0\t@aot_created_by=\t@aot_prompted_by=";
         let window = parse_window_line(line).unwrap();
         assert_eq!(window.aot_created_by, None);
         assert_eq!(window.aot_prompted_by, None);
@@ -1171,7 +1212,7 @@ mod tests {
 
     #[test]
     fn test_parse_window_line_ignores_malformed_relation_ids() {
-        let line = "@7\t1\tagent\t1\tclaude\t/\t0\t0\t@aot_created_by=3\t@aot_prompted_by=@x";
+        let line = "@7\t1\tagent\t1\tclaude\t/\t0\t0\t0\t0\t@aot_created_by=3\t@aot_prompted_by=@x";
         let window = parse_window_line(line).unwrap();
         assert_eq!(window.aot_created_by, None);
         assert_eq!(window.aot_prompted_by, None);
@@ -1180,10 +1221,12 @@ mod tests {
     #[test]
     fn test_parse_window_line_needs_relation_fields() {
         assert!(
-            parse_window_line("@7\t1\tagent\t1\tclaude\t/\t0\t0\t@aot_created_by=\t").is_none()
+            parse_window_line("@7\t1\tagent\t1\tclaude\t/\t0\t0\t0\t0\t@aot_created_by=\t")
+                .is_none()
         );
         assert!(
-            parse_window_line("@7\t1\tagent\t1\tclaude\t/\t0\t0\t@3\t@aot_prompted_by=").is_none()
+            parse_window_line("@7\t1\tagent\t1\tclaude\t/\t0\t0\t0\t0\t@3\t@aot_prompted_by=")
+                .is_none()
         );
     }
 
@@ -1233,7 +1276,9 @@ mod tests {
             running_command: "bash".to_string(),
             current_dir: "/home/user".to_string(),
             is_active: false,
-            notification_pending: false,
+            activity_flag: false,
+            bell_flag: false,
+            silence_flag: false,
             started_at: None,
             aot_created_by: None,
             aot_prompted_by: None,
@@ -1255,7 +1300,9 @@ mod tests {
             .unwrap();
         assert_eq!(window.name, "test-window");
         assert!(window.started_at.is_none());
-        assert!(!window.notification_pending);
+        assert!(!window.activity_flag);
+        assert!(!window.bell_flag);
+        assert!(!window.silence_flag);
 
         let commands = driver.executor.commands.borrow();
         let new_window = commands.iter().find(|cmd| cmd[0] == "new-window").unwrap();
@@ -1345,7 +1392,9 @@ mod tests {
             running_command: "bash".to_string(),
             current_dir: "/home/user".to_string(),
             is_active: false,
-            notification_pending: false,
+            activity_flag: false,
+            bell_flag: false,
+            silence_flag: false,
             started_at: None,
             aot_created_by: None,
             aot_prompted_by: None,
@@ -1388,7 +1437,9 @@ mod tests {
             running_command: "echo hello".to_string(),
             current_dir: "/home/user/project".to_string(),
             is_active: true,
-            notification_pending: true,
+            activity_flag: true,
+            bell_flag: true,
+            silence_flag: true,
             started_at: Some(Instant::now() - Duration::from_secs(60)),
             aot_created_by: None,
             aot_prompted_by: None,
@@ -1398,7 +1449,9 @@ mod tests {
         assert_eq!(window.name, "test");
         assert_eq!(window.running_command, "echo hello");
         assert!(window.started_at.is_some());
-        assert!(window.notification_pending);
+        assert!(window.activity_flag);
+        assert!(window.bell_flag);
+        assert!(window.silence_flag);
         assert!(window.is_active);
         assert_eq!(window.current_dir, "/home/user/project");
         assert_eq!(window.pane_pid, 12345);
