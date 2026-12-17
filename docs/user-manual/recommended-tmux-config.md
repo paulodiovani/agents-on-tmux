@@ -78,8 +78,8 @@ set-option -g silence-action other
 Marks windows with no output for 60 seconds, usually an agent waiting for input
 (`~` indicator in the TUI). tmux leaves silence monitoring off by default.
 
-The markers refresh when the TUI redraws (navigating, adding, closing or renaming a
-window), not the moment tmux sets them.
+The markers refresh when the window list is re-read (navigating, adding, closing or
+renaming a window), not the moment tmux sets them.
 
 ### Mouse support
 
