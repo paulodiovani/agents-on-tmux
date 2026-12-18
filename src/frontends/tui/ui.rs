@@ -43,10 +43,12 @@ pub enum RegionAction {
 /// dim tier and fills its full width, for a continuous background.
 struct RowStyles {
     accent: Style,
+    activity: Style,
+    bell: Style,
     dim: Style,
     fill: Style,
     normal: Style,
-    notification: Style,
+    silence: Style,
     title: Style,
 }
 
@@ -237,20 +239,24 @@ impl RowStyles {
             let selection = theme.selection;
             return Self {
                 accent: theme.accent.patch(selection),
+                activity: theme.normal.patch(selection),
+                bell: theme.bell.patch(selection),
                 dim: theme.normal.patch(selection),
                 fill: selection,
                 normal: theme.normal.patch(selection),
-                notification: theme.notification.patch(selection),
+                silence: theme.normal.patch(selection),
                 title: theme.title.patch(selection),
             };
         }
 
         Self {
             accent: theme.accent,
+            activity: theme.activity,
+            bell: theme.bell,
             dim: theme.dim,
             fill: Style::default(),
             normal: theme.normal,
-            notification: theme.notification,
+            silence: theme.silence,
             title: theme.title,
         }
     }
@@ -292,12 +298,12 @@ fn title_line<'a>(window: &Window, styles: &RowStyles, width: usize) -> Line<'a>
     spans.push(Span::styled(time, styles.dim));
     spans.push(Span::styled(" ", styles.fill));
 
-    if let Some(icon) = notification_icon(window) {
+    if let Some((icon, style)) = notification_marker(window, styles) {
         let icon = icon.to_string();
         let style = if icon.is_ascii() {
-            styles.notification.add_modifier(Modifier::BOLD)
+            style.add_modifier(Modifier::BOLD)
         } else {
-            styles.notification
+            style
         };
         spans.push(Span::styled(icon, style));
     } else {
@@ -308,15 +314,15 @@ fn title_line<'a>(window: &Window, styles: &RowStyles, width: usize) -> Line<'a>
     Line::from(spans)
 }
 
-/// The marker for a window's most relevant notification flag: bell, then silence,
-/// then activity.
-fn notification_icon(window: &Window) -> Option<&'static Icon> {
+/// The marker and its style for a window's most relevant notification flag: bell,
+/// then silence, then activity.
+fn notification_marker(window: &Window, styles: &RowStyles) -> Option<(&'static Icon, Style)> {
     if window.bell_flag {
-        Some(bell_icon())
+        Some((bell_icon(), styles.bell))
     } else if window.silence_flag {
-        Some(silence_icon())
+        Some((silence_icon(), styles.silence))
     } else if window.activity_flag {
-        Some(activity_icon())
+        Some((activity_icon(), styles.activity))
     } else {
         None
     }
@@ -621,7 +627,7 @@ mod tests {
     use crate::frontends::tui::test_fake_tmux::FakeTmux;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
-    use ratatui::buffer::Buffer;
+    use ratatui::buffer::{Buffer, Cell};
     use ratatui::style::Color;
     use std::time::Duration;
 
@@ -1054,7 +1060,7 @@ mod tests {
         assert_eq!(time_column(&quiet), time_column(&notifying));
 
         assert_eq!(buffer[(78, 6)].symbol(), "#");
-        assert_eq!(buffer[(78, 6)].style().fg, Theme::default().notification.fg);
+        assert!(buffer[(78, 6)].style().add_modifier.contains(Modifier::DIM));
         assert!(
             buffer[(78, 6)]
                 .style()
@@ -1065,8 +1071,8 @@ mod tests {
         assert_eq!(buffer[(77, 3)].symbol(), " ");
     }
 
-    /// The notification glyph drawn for a window with the given flags set.
-    fn notification_symbol(activity: bool, bell: bool, silence: bool) -> String {
+    /// The notification cell drawn for a window with the given flags set.
+    fn notification_cell(activity: bool, bell: bool, silence: bool) -> Cell {
         let mut quiet = window(1, "quiet", "claude", "/opt/work", 10);
         let mut flagged = window(2, "flagged", "claude", "/opt/work", 10);
         quiet.is_active = true;
@@ -1076,7 +1082,14 @@ mod tests {
         flagged.silence_flag = silence;
         let mut app = app_with(vec![quiet, flagged]);
         let buffer = render(&mut app, 80, 24);
-        buffer[(78, 6)].symbol().to_string()
+        buffer[(78, 6)].clone()
+    }
+
+    /// The notification glyph drawn for a window with the given flags set.
+    fn notification_symbol(activity: bool, bell: bool, silence: bool) -> String {
+        notification_cell(activity, bell, silence)
+            .symbol()
+            .to_string()
     }
 
     #[test]
@@ -1097,6 +1110,21 @@ mod tests {
     #[test]
     fn test_notification_silence_wins_over_activity() {
         assert_eq!(notification_symbol(true, false, true), "~");
+    }
+
+    #[test]
+    fn test_notification_bell_stands_out_over_dim_markers() {
+        let theme = Theme::default();
+        let activity = notification_cell(true, false, false).style();
+        let bell = notification_cell(false, true, false).style();
+        let silence = notification_cell(false, false, true).style();
+        assert_eq!(bell.fg, theme.bell.fg);
+        assert!(!bell.add_modifier.contains(Modifier::DIM));
+        assert!(activity.add_modifier.contains(Modifier::DIM));
+        assert!(silence.add_modifier.contains(Modifier::DIM));
+        for style in [activity, bell, silence] {
+            assert!(style.add_modifier.contains(Modifier::BOLD));
+        }
     }
 
     #[test]

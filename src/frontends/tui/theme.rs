@@ -10,15 +10,20 @@ const SELECTION: Color = Color::DarkGray;
 /// Three tiers carry the hierarchy: `title` (bold) > `normal` > `dim`.
 pub struct Theme {
     pub accent: Style,
+    /// Activity marker: quiet, the window printed output.
+    pub activity: Style,
+    /// Bell marker: the loudest, the window asked for attention.
+    pub bell: Style,
     pub dim: Style,
     pub footer_key: Style,
     pub header: Style,
     pub normal: Style,
-    pub notification: Style,
     pub selection: Style,
     /// The half-block rows padding the selection: its color as foreground, over the
     /// terminal's own background.
     pub selection_pad: Style,
+    /// Silence marker: quiet, the window stopped printing.
+    pub silence: Style,
     pub tab_active: Style,
     pub title: Style,
 }
@@ -27,11 +32,12 @@ impl Default for Theme {
     fn default() -> Self {
         Self {
             accent: Style::default().fg(ACCENT),
+            activity: Style::default().add_modifier(Modifier::DIM),
+            bell: Style::default().fg(Color::Yellow),
             dim: Style::default().add_modifier(Modifier::DIM),
             footer_key: Style::default().add_modifier(Modifier::BOLD),
             header: Style::default().add_modifier(Modifier::BOLD),
             normal: Style::default(),
-            notification: Style::default().fg(Color::Yellow),
             selection: Style::default().bg(SELECTION),
             // Drawn over a row the selection already styled, so it has to clear
             // what was left there.
@@ -39,6 +45,7 @@ impl Default for Theme {
                 .fg(SELECTION)
                 .bg(Color::Reset)
                 .remove_modifier(Modifier::all()),
+            silence: Style::default().add_modifier(Modifier::DIM),
             tab_active: Style::default().add_modifier(Modifier::BOLD),
             title: Style::default().add_modifier(Modifier::BOLD),
         }
@@ -52,13 +59,15 @@ mod tests {
     fn styles(theme: &Theme) -> Vec<Style> {
         vec![
             theme.accent,
+            theme.activity,
+            theme.bell,
             theme.dim,
             theme.footer_key,
             theme.header,
             theme.normal,
-            theme.notification,
             theme.selection,
             theme.selection_pad,
+            theme.silence,
             theme.tab_active,
             theme.title,
         ]
@@ -83,8 +92,13 @@ mod tests {
     }
 
     #[test]
-    fn test_notification_is_yellow() {
-        assert_eq!(Theme::default().notification.fg, Some(Color::Yellow));
+    fn test_notification_markers() {
+        let theme = Theme::default();
+        assert_eq!(theme.bell.fg, Some(Color::Yellow));
+        assert_eq!(theme.activity.fg, None);
+        assert!(theme.activity.add_modifier.contains(Modifier::DIM));
+        assert_eq!(theme.silence.fg, None);
+        assert!(theme.silence.add_modifier.contains(Modifier::DIM));
     }
 
     #[test]
