@@ -32,8 +32,10 @@ script, an exploration. The feature is MCP-only; the TUI is unchanged.
 - **Agents see split windows as windows.** "Split" is how a window was opened
   and that it has no index, nothing more: agent-visible text never calls a
   split something other than a window, and every window has a name.
-- **Window vs. split is structural.** The first pane of a tmux window is that
-  window's entry; every other pane is a split window. A window entry has an
+- **Window vs. split is structural.** The first live pane of a tmux window is
+  that window's entry; every other live pane is a split window. Dead panes
+  (`#{pane_dead}`, only kept when a user enables `remain-on-exit`) are not
+  listed. A window entry has an
   `index`; a split window has none.
   - `break-pane`: the pane becomes a window and gains an index, keeping its
     id. Its name becomes the tmux window name.
@@ -45,6 +47,9 @@ script, an exploration. The feature is MCP-only; the TUI is unchanged.
   together, filtered by kind as today (a shell split in an agent's window is
   listed by `list_windows`). There is no `split` flag and no host window field;
   split windows simply carry no `index`.
+- **`active`** means the user is looking at it: the window is the session's
+  active window and the pane is its window's active pane
+  (`#{window_active}` and `#{pane_active}`). Today it means the window alone.
 - **Targeting.** Tools take `id`, `index` or both, as in ADR 0009, with `id`
   now `%N`. An index names a window entry. Both given: they must name the same
   entry; a split id with any index is refused.
@@ -73,39 +78,59 @@ script, an exploration. The feature is MCP-only; the TUI is unchanged.
 `src/backends/tmux/commands.rs`:
 
 - New `Pane` struct for the MCP: `id` (`%N`), `window_id` (`@N`),
-  `index: Option<u32>` (set only for the first pane of its window), `name`
-  (the window name for the first pane, else `@aot_name` or the running
-  command), `pane_pid`, `running_command`, `current_dir`, `is_active`,
+  `index: Option<u32>` (set only for the window entry), `name` (the window
+  name for the window entry, else `@aot_name` or the running command),
+  `pane_pid`, `running_command`, `current_dir`, `is_active`,
   `aot_created_by`, `aot_prompted_by`.
 - `Tmux::list_panes()`: `list-panes -s -t <session> -F <pane format>`, reading
   `#{pane_id}`, `#{window_id}`, `#{window_index}`, `#{window_name}`,
   `#{pane_pid}`, `#{pane_current_command}`, `#{pane_current_path}`,
-  `#{pane_active}`, `@aot_name` and the relation options. The first pane listed per
-  `window_id` is the window entry (tmux lists panes in pane-index order).
-- `Tmux::split_pane(window_id, dir, command) -> Pane`: `split-window -d -t
-  <last pane of the window> -c <dir> -P -F <pane format> [-- command]`, then
-  `select-layout -t <window_id> main-vertical` with `main-pane-width 50%` set
-  on the window. A tmux "no space for new pane" failure maps to its own
-  `TmuxError` variant.
-- `Tmux::kill_pane(pane_id)`, followed by re-applying the layout on the host
-  window when panes remain.
+  `#{window_active}`, `#{pane_active}`, `#{pane_dead}`, `@aot_name` and the
+  relation options. Dead panes are dropped; the first remaining pane per
+  `window_id` is the window entry (`list-panes -s` groups panes by window in
+  pane-index order, and `main-vertical` also takes the lowest-index pane as
+  main).
+- `Tmux::new_window_pane(name, dir, command) -> Pane`: `new-window -d -P -F
+  <pane format>`, so `new_window`/`new_agent` without `split` get the new
+  window's pane id directly. The TUI keeps `create_window`.
+- `Tmux::split_pane(window_id, dir, command: Option<&[String]>) -> Pane`:
+  argv like `create_window`, run as `split-window -d -t <last pane of the
+  window> -c <dir> -P -F <pane format> [-- argv...]`; then, on every split,
+  `set-option -w -t <window_id> main-pane-width 50%` and `select-layout -t
+  <window_id> main-vertical`.
+- `split_pane` maps a `CommandFailed` whose stderr contains `no space for a
+  new pane` (tmux: "create pane failed: no space for a new pane") to a new
+  `TmuxError::NoSpace` variant.
+- `Tmux::kill_pane(pane_id, window_id)`: `kill-pane -t <pane_id>`, then
+  re-applies the layout on `window_id` when panes remain.
 - `Tmux::set_pane_option(pane_id, name, value)`: `set-option -p -t %N`.
-  Replaces `set_window_option` for the relation options.
-- Pane option lookups fall back to the window's options. `split_pane` writes
-  both relation options with empty values on the new pane, so a split never
-  inherits its window's relations; `parse_relation` reads empty as `None`.
-  `@aot_name` is only ever set on panes, so it has nothing to inherit.
+  Replaces `set_window_option` for the relation options; its two callers move
+  over: `record_parent` (`tool.rs`, `@aot_created_by`) and
+  `send_prompt.rs::deliver` (`@aot_prompted_by`). `set_window_option` is
+  removed when nothing else uses it.
+- `parse_relation` validates values with a new `is_pane_id` (`%N`) instead of
+  `is_window_id`; old `@N` values are logged and read as unset.
+- Pane option lookups fall back to the window's options. `split_pane` and
+  `new_window_pane` write both relation options with empty values on the new
+  pane, so it never inherits window-level relations; `parse_relation` reads
+  empty as `None`. `@aot_name` is only ever set on panes, so it has nothing to
+  inherit.
+- The name returned right after creation: the given name, else the program
+  (`argv[0]` basename), else the basename of the `default-shell` option, since
+  `#{pane_current_command}` can still be empty right after the split. Later
+  listings use `#{pane_current_command}`.
 - `capture_pane`, `send_keys` and `paste_buffer` already take a `-t` target;
   they are called with pane ids.
 - `kill_window`, `rename_window` and `list_windows` stay for the TUI and for
   window entries (`window_id`); split windows are renamed with
   `set_pane_option(id, "@aot_name", name)`.
-- Pane options need tmux 3.0; percentage `main-pane-width` needs a newer
-  tmux. Check the man page and note the minimum in the user manual.
+- Pane options need tmux 3.0 and a percentage `main-pane-width` tmux 3.2, so
+  the minimum is tmux 3.2.
 
 Tests (mocked executor): command args for each new command; pane-line
-parsing, including first-pane detection, empty relation options and a window
-with several splits; the no-space error mapping.
+parsing, including first-pane detection, dead panes, `active`, empty and old
+`@N` relation options and a window with several splits; the no-space error
+mapping; the immediate name fallbacks.
 
 ## Step 2: pane ids in the MCP
 
@@ -114,11 +139,14 @@ with several splits; the no-space error mapping.
 - Targets resolve against `list_panes`. `target_schema` id pattern becomes
   `^%[0-9]+$`, description "Window id, e.g. %9; give id, index or both"
   (agent wording keeps "window"/"agent").
-- `id_argument` accepts `%N` only; error "Window ids start with %, e.g. %33".
+- `id_argument` accepts `%N` only (`is_pane_id`); error "Window ids start
+  with %, e.g. %33".
 - An index finds the window entry with that index. A split window's id with
-  an index is refused ("Split window %3 has no index; target it by id").
+  an index is refused ("Target window %3 by id").
 - `caller_window` becomes `caller_pane`: the caller's pane from
-  `CallContext.pane`, looked up in `list_panes`.
+  `CallContext.pane`, looked up in `list_panes`. `send_target`'s self check
+  compares `CallContext.pane` directly, so `window_for_pane` has no callers
+  left and is removed.
 - `record_parent` sets `@aot_created_by` = caller pane id on the new pane.
 - `send_target`/`kill_target` compare pane ids; `kill_target` checks
   `aot_created_by` against the caller's pane id.
@@ -131,12 +159,15 @@ Tools:
   id. The `<aot from="%12 me">` header carries the sender's pane id and name;
   `@aot_prompted_by` is set on the target pane.
 - `kill_window`/`kill_agent`: window entry → `kill_window(window_id)`; split →
-  `kill_pane(id)`.
+  `kill_pane(id, window_id)`.
 - `rename_window`/`rename_agent`: window entry → `rename_window(window_id)`;
-  split window → `@aot_name` pane option.
-- `new_agent`'s `check_still_running` compares pane id and pid.
+  split window → `@aot_name` pane option. Results omit `index` for split
+  windows, as every result does.
+- `new_window`/`new_agent` without `split` use `new_window_pane`;
+  `record_parent` and `new_agent`'s `check_still_running` use the returned
+  pane id (and its pid).
 - Server `INSTRUCTIONS` (`protocol.rs`): ids become e.g. `%9`; a split
-  window opens beside its opener and has no index.
+  window opens next to the window that opened it and is targeted by id.
 
 Tests: every tool against a mixed list (windows, splits, a promoted split);
 id/index rules for splits; caller inside a split; kill split vs. window;
@@ -148,14 +179,14 @@ command; prompt header from a split.
 `new_window` and `new_agent`:
 
 - Schema: `"split": { "type": "boolean", "default": false, "description":
-  "Open as a split of your window, beside you, instead of a separate window" }`.
+  "Open as a split window next to your own" }`.
 - Descriptions add `split` to the optional arguments, e.g. new_window:
   "... Optional: command, name, dir and split. Returns {\"id\", \"index\",
-  \"name\", \"current_dir\"}; split windows have no index."
+  \"name\", \"current_dir\"}; split windows return an id without index."
 - `split: true`: resolve the caller's pane (error when unknown);
   `split_pane(caller.window_id, dir, command)`; set `@aot_name` when `name` is
   given; record the parent; return the entry without `index`.
-- No room: "No room for another split window beside you".
+- `TmuxError::NoSpace`: "Your window is full; open a separate window".
 
 Tests: split from a main pane, from a split, without a caller, with and
 without a name, with no room; the layout is re-applied; focus is never changed (no
@@ -169,8 +200,9 @@ Wording checks with several agents (ADR 0008) before merging.
   `%N`), records the structural window/split rule and per-pane relations;
   mark 0009 as partially superseded and list 0010 in `docs/adr/README.md` and
   `AGENTS.md`. ADR 0008's agent-visible rules apply unchanged.
-- `docs/user-manual/mcp.md`: `split` argument, layout, ids, kill and naming
-  of split windows, minimum tmux version.
+- `docs/user-manual/mcp.md`: `split` argument, layout, ids, `active`, kill
+  and naming of split windows, minimum tmux version 3.2 (also in
+  `README.md` requirements).
 - `AGENTS.md` architecture: `Pane`, `list_panes`, `split_pane`, `kill_pane`,
   `set_pane_option`.
 - `CHANGELOG.md` `[Unreleased]`:
