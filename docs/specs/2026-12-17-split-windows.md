@@ -35,7 +35,9 @@ script, an exploration. The feature is MCP-only; the TUI is unchanged.
 - **Window vs. split is structural.** The first live pane of a tmux window is
   that window's entry; every other live pane is a split window. Dead panes
   (`#{pane_dead}`, only kept when a user enables `remain-on-exit`) are not
-  listed. A window entry has an
+  listed. "Main pane" always means the window entry; with a retained dead
+  pane, the visual left pane of the layout can differ. A window whose panes
+  are all dead has no entry, so the MCP cannot kill or rename it; accepted. A window entry has an
   `index`; a split window has none.
   - `break-pane`: the pane becomes a window and gains an index, keeping its
     id. Its name becomes the tmux window name.
@@ -92,12 +94,13 @@ script, an exploration. The feature is MCP-only; the TUI is unchanged.
   main).
 - `Tmux::new_window_pane(name, dir, command) -> Pane`: `new-window -d -P -F
   <pane format>`, so `new_window`/`new_agent` without `split` get the new
-  window's pane id directly. The TUI keeps `create_window`.
+  window's pane id directly; it sets `index = Some(window_index)` and the
+  name from `#{window_name}`. The TUI keeps `create_window`.
 - `Tmux::split_pane(window_id, dir, command: Option<&[String]>) -> Pane`:
-  argv like `create_window`, run as `split-window -d -t <last pane of the
-  window> -c <dir> -P -F <pane format> [-- argv...]`; then, on every split,
+  argv like `create_window`; it lists the window's panes to find the last live
+  one and runs `split-window -d -t <last live pane> -c <dir> -P -F <pane format> [-- argv...]`; then, on every split,
   `set-option -w -t <window_id> main-pane-width 50%` and `select-layout -t
-  <window_id> main-vertical`.
+  <window_id> main-vertical`. The returned `Pane` has `index = None`.
 - `split_pane` maps a `CommandFailed` whose stderr contains `no space for a
   new pane` (tmux: "create pane failed: no space for a new pane") to a new
   `TmuxError::NoSpace` variant.
@@ -115,10 +118,12 @@ script, an exploration. The feature is MCP-only; the TUI is unchanged.
   pane, so it never inherits window-level relations; `parse_relation` reads
   empty as `None`. `@aot_name` is only ever set on panes, so it has nothing to
   inherit.
-- The name returned right after creation: the given name, else the program
-  (`argv[0]` basename), else the basename of the `default-shell` option, since
-  `#{pane_current_command}` can still be empty right after the split. Later
-  listings use `#{pane_current_command}`.
+- A split window's name returned right after creation: the given name, else
+  the program (`argv[0]` basename), else the basename of the `default-shell`
+  option, since `#{pane_current_command}` can still be empty right after the
+  split. It is a creation-time value: later listings use
+  `#{pane_current_command}`, which can differ (as tmux's automatic window names
+  do).
 - `capture_pane`, `send_keys` and `paste_buffer` already take a `-t` target;
   they are called with pane ids.
 - `kill_window`, `rename_window` and `list_windows` stay for the TUI and for
