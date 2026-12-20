@@ -16,7 +16,7 @@ static DEFAULT_ICON: LazyLock<Icon> =
     LazyLock::new(|| Icon::new(NERD_FONT_DEFAULT, FONT_AWESOME_DEFAULT, "[ag]"));
 
 /// Plain (non-agent) windows: a terminal glyph.
-static WINDOW_ICON: LazyLock<Icon> = LazyLock::new(|| Icon::new("\u{e795}", "\u{f120}", "[w]"));
+static WINDOW_ICON: LazyLock<Icon> = LazyLock::new(|| Icon::new("\u{f120}", "\u{f120}", "[w]"));
 
 /// Window activity marker: a hashtag, as tmux flags activity with `#`.
 static ACTIVITY_ICON: LazyLock<Icon> = LazyLock::new(|| Icon::new("\u{f292}", "\u{f292}", "#"));
@@ -32,15 +32,15 @@ static SILENCE_ICON: LazyLock<Icon> = LazyLock::new(|| Icon::new("\u{f186}", "\u
 static AGENT_ICONS: LazyLock<HashMap<&str, Icon>> = LazyLock::new(|| {
     HashMap::from([
         ("aider", Icon::new("\u{e669}", "\u{f544}", "[ai]")), //  
-        ("claude", Icon::new("\u{ee0d}", "\u{e861}", "[cc]")), //  
-        ("codex", Icon::new("\u{ee0d}", "\u{e7cf}", "[cx]")), //  
-        ("copilot", Icon::new("\u{f09b}", "\u{f09b}", "[cp]")), //  
+        ("claude", Icon::new("\u{ec82}", "\u{e861}", "[cc]")), //  
+        ("codex", Icon::new("\u{ec81}", "\u{e7cf}", "[cx]")), //  
+        ("copilot", Icon::new("\u{ec1e}", "\u{e8c7}", "[cp]")), //  
         ("cursor", Icon::new("\u{ee0d}", "\u{f544}", "[cu]")), //  
         ("devin", Icon::new("\u{ee0d}", "\u{f544}", "[dv]")), //  
         ("hermes", Icon::new("\u{2695}", "\u{2695}", "[hm]")), // ⚕ ⚕
-        ("omp", Icon::new("\u{f03ff}", "\u{f544}", "[om]")),  // 󰏿
+        ("omp", Icon::new("\u{e22c}", "\u{3c0}", "[om]")),    //  π
         ("opencode", Icon::new("\u{ee0d}", "\u{f544}", "[oc]")), //  
-        ("pi", Icon::new("\u{e22c}", "\u{f544}", "[pi]")),    //  
+        ("pi", Icon::new("\u{e22c}", "\u{3c0}", "[pi]")),     //  π
     ])
 });
 
@@ -219,7 +219,7 @@ mod tests {
     fn test_window_icon() {
         assert_eq!(
             with_icon_fonts(true, false, || window_icon().to_string()),
-            "\u{e795}"
+            "\u{f120}"
         );
         assert_eq!(
             with_icon_fonts(false, true, || window_icon().to_string()),
