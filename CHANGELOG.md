@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - The window activity marker is now `#` (a hashtag icon with icon fonts), matching tmux; the bell icon now marks bells
 
+### Fixed
+- Fix the Nerd Font icons for Claude, Codex, Copilot, omp and terminal windows, and the Font Awesome icons for Copilot, pi and omp
+
 ## [1.1.0] - 2026-12-15
 
 ### Added
